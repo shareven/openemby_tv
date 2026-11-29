@@ -31,6 +31,8 @@ import com.xxxx.emby_tv.ui.UpdateScreen
 import com.xxxx.emby_tv.ui.PlaybackSettingsScreen
 import com.xxxx.emby_tv.ui.ProxySettingsScreen
 import com.xxxx.emby_tv.ui.KeySettingsScreen
+import com.xxxx.emby_tv.ui.SettingsScreen
+import com.xxxx.emby_tv.ui.SecuritySettingsScreen
 import com.xxxx.emby_tv.ui.OnlineSubtitleSettingsScreen
 import com.xxxx.emby_tv.ui.SearchScreen
 import com.xxxx.emby_tv.ui.components.BuildGradientBackground
@@ -191,6 +193,15 @@ fun EmbyTvApp() {
                         )
                     }
 
+                    // 设置汇总页面
+                    composable("settings") {
+                        SettingsScreen(
+                            mainViewModel = mainViewModel,
+                            onNavigate = { route -> navController.navigate(route) },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
                     // 播放设置页面
                     composable("playback_settings") {
                         PlaybackSettingsScreen(
@@ -209,6 +220,13 @@ fun EmbyTvApp() {
                     // 按键设置页面
                     composable("key_settings") {
                         KeySettingsScreen(
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    // 安全设置页面
+                    composable("security_settings") {
+                        SecuritySettingsScreen(
                             onBack = { navController.popBackStack() }
                         )
                     }

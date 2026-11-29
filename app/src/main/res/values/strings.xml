@@ -169,6 +169,7 @@
     <string name="unknown_version">Unknown Version</string>
     <string name="no_image">No Image</string>
     <!-- Theme Color Names -->
+    <string name="settings">Settings</string>
     <string name="theme_color">Theme color</string>
     <string name="theme_color_rose">Rose Red</string>
     <string name="theme_color_blue">Ocean Blue</string>
@@ -318,6 +319,12 @@
     <string name="back_exit_double">Press back twice to exit</string>
     <string name="back_exit_double_desc">On the login or home page, pressing back once shows a hint "Press back again to exit". Only pressing back again within 2 seconds will exit the app.</string>
     <string name="press_back_again_to_exit">Press back again to exit</string>
+
+    <!-- Security Settings -->
+    <string name="security_settings">Security Settings</string>
+    <string name="trust_all_certificates">Trust all SSL certificates</string>
+    <string name="trust_all_certificates_desc">Skips certificate chain and hostname verification. Use this only when the device cannot connect to HTTPS servers because its trust store is missing root certificates (for example old Android TVs without ISRG Root X1), or when the server uses a self-signed certificate.</string>
+    <string name="trust_all_certificates_warning">Insecure: with this option enabled, connections can be intercepted by a man-in-the-middle attacker. Keep it off unless necessary.</string>
 
     <!-- Online Subtitle Settings -->
     <string name="online_subtitle_settings">Online Subtitles</string>

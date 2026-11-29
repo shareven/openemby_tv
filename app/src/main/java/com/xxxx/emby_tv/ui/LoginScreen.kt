@@ -488,16 +488,9 @@ fun LoginScreen(
                 showMenu = false
                 navController.navigate("update")
             },
-            onThemeChange = { themeColor ->
-                mainViewModel.saveThemeId(themeColor.id)
-            },
-            onProxySettings = {
+            onSettings = {
                 showMenu = false
-                navController.navigate("proxy_settings")
-            },
-            onKeySettings = {
-                showMenu = false
-                navController.navigate("key_settings")
+                navController.navigate("settings")
             },
             isShowLogout = false
         )

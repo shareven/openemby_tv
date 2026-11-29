@@ -2,6 +2,8 @@ package com.xxxx.emby_tv.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -10,12 +12,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.runtime.*
@@ -29,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
@@ -48,37 +47,18 @@ fun MenuDialog(
     onDismiss: () -> Unit,
     onLogout: () -> Unit,
     onUpdate: () -> Unit,
-    onThemeChange: (ThemeColor) -> Unit,
     onSwitchAccount: (() -> Unit)? = null,
     onSearch: (() -> Unit)? = null,
-    onPlaybackSettings: (() -> Unit)? = null,
-    onProxySettings: (() -> Unit)? = null,
-    onKeySettings: (() -> Unit)? = null,
-    onOnlineSubtitleSettings: (() -> Unit)? = null,
+    onSettings: (() -> Unit)? = null,
     isShowLogout: Boolean = true
 ) {
-    val showThemeSelection = remember { mutableStateOf(false) }
-    val isMenuVisible = remember { mutableStateOf(true) }
-    val firstItemFocusRequester = remember { FocusRequester() }
-
     // 获取当前应用的主题色，用于焦点高亮
     val currentPrimaryColor = MaterialTheme.colorScheme.secondary
 
-    if (showThemeSelection.value) {
-        ThemeSelectionDialog(
-            onDismiss = { showThemeSelection.value = false },
-            onThemeSelected = { themeColor ->
-                onThemeChange(themeColor)
-                showThemeSelection.value = false
-                onDismiss()
-            }
-        )
-    } else {
-        Dialog(
-            onDismissRequest = {
-                isMenuVisible.value = false
-                onDismiss()
-            },
+    Dialog(
+        onDismissRequest = {
+            onDismiss()
+        },
             properties = DialogProperties(usePlatformDefaultWidth = false) // 撑满全屏以实现渐变背景
         ) {
             // 1. 全屏沉浸式渐变背景
@@ -92,7 +72,7 @@ fun MenuDialog(
                 Surface(
                     modifier = Modifier
                         .width(500.dp) // 菜单不需要太宽，窄一点更精致
-                        .wrapContentHeight(),
+                        .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.9).dp), // 菜单项较多时允许滚动，避免超出屏幕
                     shape = RoundedCornerShape(24.dp),
                     border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))),
                     colors = SurfaceDefaults.colors(
@@ -101,7 +81,9 @@ fun MenuDialog(
                     )
                 ) {
                     Column(
-                        modifier = Modifier.padding(32.dp),
+                        modifier = Modifier
+                            .padding(32.dp)
+                            .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
 
@@ -155,59 +137,13 @@ fun MenuDialog(
                             }
                         }
 
-                        // 主题选择项
-                        menuItems.add {
-                            MenuListItem(
-                                text = stringResource(R.string.theme_color),
-                                icon = Icons.Filled.Palette,
-                                onClick = { showThemeSelection.value = true },
-                                primaryColor = currentPrimaryColor
-                            )
-                        }
-
-                        // 播放设置项（位于代理设置上方）
-                        if (onPlaybackSettings != null) {
+                        // 设置入口：主题/播放/代理/按键/安全/在线字幕统一放在设置页面
+                        if (onSettings != null) {
                             menuItems.add {
                                 MenuListItem(
-                                    text = stringResource(R.string.playback_settings),
-                                    icon = Icons.Filled.PlayCircle,
-                                    onClick = { onPlaybackSettings(); onDismiss() },
-                                    primaryColor = currentPrimaryColor
-                                )
-                            }
-                        }
-
-                        // 代理设置项
-                        if (onProxySettings != null) {
-                            menuItems.add {
-                                MenuListItem(
-                                    text = stringResource(R.string.proxy_settings),
+                                    text = stringResource(R.string.settings),
                                     icon = Icons.Filled.Settings,
-                                    onClick = { onProxySettings(); onDismiss() },
-                                    primaryColor = currentPrimaryColor
-                                )
-                            }
-                        }
-
-                        // 按键设置项（位于代理设置下方）
-                        if (onKeySettings != null) {
-                            menuItems.add {
-                                MenuListItem(
-                                    text = stringResource(R.string.key_settings),
-                                    icon = Icons.Filled.Keyboard,
-                                    onClick = { onKeySettings(); onDismiss() },
-                                    primaryColor = currentPrimaryColor
-                                )
-                            }
-                        }
-
-                        // 在线字幕设置项
-                        if (onOnlineSubtitleSettings != null) {
-                            menuItems.add {
-                                MenuListItem(
-                                    text = stringResource(R.string.online_subtitle_settings),
-                                    icon = Icons.Filled.Subtitles,
-                                    onClick = { onOnlineSubtitleSettings(); onDismiss() },
+                                    onClick = { onSettings(); onDismiss() },
                                     primaryColor = currentPrimaryColor
                                 )
                             }
@@ -234,23 +170,6 @@ fun MenuDialog(
                 }
             }
         }
-    }
-
-    LaunchedEffect(showThemeSelection.value) {
-        if (!showThemeSelection.value && isMenuVisible.value) {
-            kotlinx.coroutines.delay(150)
-            try {
-                firstItemFocusRequester.requestFocus()
-            } catch (e: Exception) {
-            }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            isMenuVisible.value = false
-        }
-    }
 }
 
 /**

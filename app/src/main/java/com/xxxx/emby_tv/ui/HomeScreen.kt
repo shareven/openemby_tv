@@ -83,9 +83,6 @@ fun HomeScreen(
                 showMenu = false
                 navController.navigate("update")
             },
-            onThemeChange = { themeColor ->
-                mainViewModel.saveThemeId(themeColor.id)
-            },
             onSwitchAccount = {
                 showMenu = false
                 onSwitchAccount()
@@ -94,21 +91,9 @@ fun HomeScreen(
                 showMenu = false
                 navController.navigate("search")
             },
-            onPlaybackSettings = {
+            onSettings = {
                 showMenu = false
-                navController.navigate("playback_settings")
-            },
-            onProxySettings = {
-                showMenu = false
-                navController.navigate("proxy_settings")
-            },
-            onKeySettings = {
-                showMenu = false
-                navController.navigate("key_settings")
-            },
-            onOnlineSubtitleSettings = {
-                showMenu = false
-                navController.navigate("online_subtitle_settings")
+                navController.navigate("settings")
             }
         )
     }

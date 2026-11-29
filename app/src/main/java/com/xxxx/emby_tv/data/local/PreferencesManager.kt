@@ -86,6 +86,12 @@ class PreferencesManager(context: Context) {
         get() = prefs.getString(KEY_PROXY_PASSWORD, "") ?: ""
         set(value) = prefs.edit().putString(KEY_PROXY_PASSWORD, value).apply()
 
+    // === 安全设置 ===
+    // true = 信任所有 SSL 证书（跳过证书链与域名校验），默认关闭
+    var trustAllCertificates: Boolean
+        get() = prefs.getBoolean(KEY_TRUST_ALL_CERTIFICATES, false)
+        set(value) = prefs.edit().putBoolean(KEY_TRUST_ALL_CERTIFICATES, value).apply()
+
     // === 按键设置 ===
     // true = 登录页/首页需在 2 秒内按两次返回键才退出 APP
     var doubleBackToExit: Boolean
@@ -283,6 +289,8 @@ class PreferencesManager(context: Context) {
         private const val KEY_PROXY_PORT = "proxy_port"
         private const val KEY_PROXY_USERNAME = "proxy_username"
         private const val KEY_PROXY_PASSWORD = "proxy_password"
+
+        private const val KEY_TRUST_ALL_CERTIFICATES = "trust_all_certificates"
 
         private const val DEFAULT_THEME_ID = "purple"
         const val DEFAULT_PROXY_TYPE = "http"

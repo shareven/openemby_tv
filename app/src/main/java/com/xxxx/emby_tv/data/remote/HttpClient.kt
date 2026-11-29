@@ -26,7 +26,7 @@ object HttpClient {
     private var client: OkHttpClient? = null
 
     @Volatile
-    private var proxyConfig: ProxyConfig? = null
+    private var clientConfig: ClientConfig? = null
 
     @Volatile
     private var cache: Cache? = null
@@ -38,37 +38,38 @@ object HttpClient {
     }
 
     fun getClient(context: Context): OkHttpClient {
-        val currentConfig = loadProxyConfig(context)
-        if (client != null && proxyConfig == currentConfig) {
+        val currentConfig = loadClientConfig(context)
+        if (client != null && clientConfig == currentConfig) {
             return client!!
         }
         synchronized(this) {
-            if (client != null && proxyConfig == currentConfig) {
+            if (client != null && clientConfig == currentConfig) {
                 return client!!
             }
-            proxyConfig = currentConfig
+            clientConfig = currentConfig
             client = createClient(context, currentConfig)
             return client!!
         }
     }
 
-    private fun loadProxyConfig(context: Context): ProxyConfig {
+    private fun loadClientConfig(context: Context): ClientConfig {
         val prefs = PreferencesManager(context)
         return if (prefs.proxyEnabled && prefs.proxyHost.isNotEmpty()) {
-            ProxyConfig(
+            ClientConfig(
                 enabled = true,
                 type = prefs.proxyType,
                 host = prefs.proxyHost,
                 port = prefs.proxyPort,
                 username = prefs.proxyUsername,
-                password = prefs.proxyPassword
+                password = prefs.proxyPassword,
+                trustAllCertificates = prefs.trustAllCertificates
             )
         } else {
-            ProxyConfig()
+            ClientConfig(trustAllCertificates = prefs.trustAllCertificates)
         }
     }
 
-    private fun createClient(context: Context, config: ProxyConfig): OkHttpClient {
+    private fun createClient(context: Context, config: ClientConfig): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .cache(getCache(context))
             .dispatcher(Dispatcher().apply {
@@ -128,6 +129,11 @@ object HttpClient {
             Log.i(TAG, "代理已启用: ${config.type}://${config.host}:${config.port}")
         }
 
+        if (config.trustAllCertificates) {
+            TrustAllCertificates.applyTo(builder)
+            Log.w(TAG, "已信任所有 SSL 证书：证书链与域名校验均已关闭")
+        }
+
         return builder.build()
     }
 
@@ -148,7 +154,7 @@ object HttpClient {
             synchronized(this) {
                 val oldClient = client
                 client = null
-                proxyConfig = null
+                clientConfig = null
                 oldClient?.dispatcher?.cancelAll()
             }
             getClient(context)
@@ -157,17 +163,18 @@ object HttpClient {
             Log.e(TAG, "重建 HttpClient 失败", e)
             synchronized(this) {
                 client = null
-                proxyConfig = null
+                clientConfig = null
             }
         }
     }
 
-    private data class ProxyConfig(
+    private data class ClientConfig(
         val enabled: Boolean = false,
         val type: String = "http",
         val host: String = "",
         val port: Int = 1080,
         val username: String = "",
-        val password: String = ""
+        val password: String = "",
+        val trustAllCertificates: Boolean = false
     )
 }

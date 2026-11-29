@@ -169,6 +169,7 @@
     <string name="unknown_version">未知版本</string>
     <string name="no_image">暂无图片</string>
     <!-- Theme Color Names -->
+    <string name="settings">设置</string>
     <string name="theme_color">主题颜色</string>
     <string name="theme_color_rose">玫红</string>
     <string name="theme_color_blue">海蓝</string>
@@ -318,6 +319,12 @@
     <string name="back_exit_double">按两次返回退出APP</string>
     <string name="back_exit_double_desc">开启后，在登录页或首页按一次返回键会提示"再按一次退出APP"，2秒内再按一次才会退出。</string>
     <string name="press_back_again_to_exit">再按一次退出APP</string>
+
+    <!-- 安全设置 -->
+    <string name="security_settings">安全设置</string>
+    <string name="trust_all_certificates">信任所有 SSL 证书</string>
+    <string name="trust_all_certificates_desc">开启后将跳过证书链和域名校验。仅当设备信任库缺少根证书（例如老电视未内置 ISRG Root X1）导致无法连接 HTTPS 服务器，或服务器使用自签名证书时才建议开启。</string>
+    <string name="trust_all_certificates_warning">不安全：开启后连接可能被中间人攻击窃听或篡改，非必要请勿开启。</string>
 
     <!-- 在线字幕设置 -->
     <string name="online_subtitle_settings">在线字幕</string>
