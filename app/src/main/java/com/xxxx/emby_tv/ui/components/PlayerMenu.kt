@@ -181,43 +181,6 @@ fun PlayerMenu(
             ) {
 
                 Column {
-                    // DSH-FIX: 顶部常驻收藏按钮。原来收藏藏在 Info Tab 里，不易发现，
-                    // 这里放到 Tab 行上方，打开菜单第一眼即可看到并一键切换。
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 24.dp, top = 20.dp, end = 24.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = onToggleFavorite,
-                            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                            scale = ButtonDefaults.scale(focusedScale = 1.1f),
-                            colors = ButtonDefaults.colors(
-                                containerColor = if (isFavorite) {
-                                    TvMaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
-                                } else {
-                                    Color.White.copy(alpha = 0.1f)
-                                },
-                                contentColor = Color.White,
-                                focusedContainerColor = TvMaterialTheme.colorScheme.secondary,
-                                focusedContentColor = TvMaterialTheme.colorScheme.onSecondary,
-                            )
-                        ) {
-                            Icon(
-                                imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = if (isFavorite) stringResource(R.string.remove_from_favorite)
-                                else stringResource(R.string.add_to_favorite),
-                                style = TvMaterialTheme.typography.titleMedium
-                            )
-                        }
-                    }
-
                     // Tabs
                     // contentPadding：TV 材质聚焦默认放大 1.1x，用内容边距给两端
                     // 聚焦的 Tab 留绘制空间，避免被 LazyRow 主轴裁切

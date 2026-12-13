@@ -198,6 +198,7 @@ data class DvProfileInfo(
  * 多片源版本自动选择（按用户偏好策略）
  *
  * @param preference 0:杜比视界优先 1:HDR优先 2:流畅优先(低码率) 3:默认排序
+ *                   4:清晰度优先(高码率/高分辨率)
  */
 fun pickPreferredMediaSource(
     sources: List<MediaSourceInfoDto>,
@@ -209,9 +210,23 @@ fun pickPreferredMediaSource(
         1 -> sources.firstOrNull { isHdrClassSource(it) } ?: sources.firstOrNull()
         2 -> sources.filter { (it.bitrate ?: 0) > 0 }.minByOrNull { it.bitrate!! }
             ?: sources.firstOrNull()
+        // DSH-FIX: 清晰度优先——先比分辨率（宽×高），分辨率相同再比码率，都缺失时退回默认排序
+        4 -> sources.maxWithOrNull(
+            compareBy<MediaSourceInfoDto> { sourcePixelCount(it) }
+                .thenBy { it.bitrate ?: 0 }
+        ) ?: sources.firstOrNull()
         else -> sources.firstOrNull()
     }
 }
+
+/** 片源像素数（宽×高，取第一个 Video 流；拿不到时按码率粗估为 0，交由码率兜底） */
+private fun sourcePixelCount(source: MediaSourceInfoDto): Long {
+    val video = source.mediaStreams?.firstOrNull { it.type == "Video" }
+    val w = video?.width ?: 0
+    val h = video?.height ?: 0
+    return if (w > 0 && h > 0) w.toLong() * h.toLong() else 0L
+}
+
 
 /** 该片源是否为杜比视界（元数据缺失时按片源名/路径兜底，".DV." 精确匹配避免误判 DVD） */
 fun isDolbyVisionSource(source: MediaSourceInfoDto): Boolean {

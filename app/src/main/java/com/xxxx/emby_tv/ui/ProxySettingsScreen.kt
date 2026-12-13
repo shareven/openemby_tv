@@ -89,6 +89,10 @@ fun ProxySettingsScreen(
     var proxyPort by remember { mutableStateOf(prefs.proxyPort.toString()) }
     var proxyUsername by remember { mutableStateOf(prefs.proxyUsername) }
     var proxyPassword by remember { mutableStateOf(prefs.proxyPassword) }
+    // DSH-FIX: 额外走代理的域名（逗号分隔），用于播放流 302 跳转后的中转域名
+    var extraProxyHost by remember {
+        mutableStateOf(prefs.getString("extraProxyHost", "") ?: "")
+    }
 
     var qrCodeBitmap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var localServerAddress by remember { mutableStateOf("") }
@@ -101,6 +105,7 @@ fun ProxySettingsScreen(
     var showPortDialog by remember { mutableStateOf(false) }
     var showUsernameDialog by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
+    var showExtraHostDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(100)
@@ -289,6 +294,15 @@ fun ProxySettingsScreen(
                         onClick = { showPasswordDialog = true }
                     )
 
+                    Spacer(modifier = Modifier.height(15.dp))
+
+                    // DSH-FIX: 播放流常 302 跳到别的域名供流，这里可额外填写也要走代理的域名
+                    ProxyTvInputButton(
+                        value = extraProxyHost,
+                        label = stringResource(R.string.proxy_extra_hosts) + " (${context.getString(R.string.proxy_optional)})",
+                        onClick = { showExtraHostDialog = true }
+                    )
+
                     Spacer(modifier = Modifier.height(30.dp))
 
                     Button(
@@ -299,6 +313,8 @@ fun ProxySettingsScreen(
                             prefs.proxyPort = proxyPort.toIntOrNull() ?: PreferencesManager.DEFAULT_PROXY_PORT
                             prefs.proxyUsername = proxyUsername
                             prefs.proxyPassword = proxyPassword
+                            context.getSharedPreferences("emby_tv", android.content.Context.MODE_PRIVATE)
+                                .edit().putString("extraProxyHost", extraProxyHost.trim()).apply()
                             HttpClient.rebuildClient(context)
                             scope.launch {
                                 Toast.makeText(
@@ -372,6 +388,14 @@ fun ProxySettingsScreen(
             initialValue = proxyPassword,
             onConfirm = { proxyPassword = it; showPasswordDialog = false },
             onDismiss = { showPasswordDialog = false }
+        )
+    }
+    if (showExtraHostDialog) {
+        TvInputDialog(
+            title = stringResource(R.string.proxy_extra_hosts),
+            initialValue = extraProxyHost,
+            onConfirm = { extraProxyHost = it; showExtraHostDialog = false },
+            onDismiss = { showExtraHostDialog = false }
         )
     }
 }

@@ -7,6 +7,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.items
 import com.xxxx.emby_tv.data.model.BaseItemDto
 import com.xxxx.emby_tv.data.model.PersonInfo
@@ -341,11 +345,22 @@ fun MediaDetailScreen(
                                     (maxLength.value * maxAspectRatio).dp
                                 }
 
-                                LazyRow(
+                                // DSH-FIX: 集数很多（如 200 集）时横向 LazyRow 要一集集翻，
+                                // 改为自适应列数的纵向网格，一屏能看十几集，翻页少得多。
+                                LazyVerticalGrid(
+                                    columns = GridCells.Adaptive(minSize = 260.dp),
                                     horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    contentPadding = PaddingValues(horizontal = 32.dp)
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                    contentPadding = PaddingValues(horizontal = 32.dp, vertical = 8.dp),
+                                    // 放在外层 verticalScroll 里时高度不受限，必须给固定高度并可内部滚动
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 620.dp)
                                 ) {
-                                    items(seasonEpisodes, key = { it.id ?: it.hashCode() }) { episode ->
+                                    items(seasonEpisodes.size, key = { idx ->
+                                        seasonEpisodes[idx].id ?: seasonEpisodes[idx].hashCode()
+                                    }) { idx ->
+                                        val episode = seasonEpisodes[idx]
                                         BuildItem(
                                             item = episode,
                                             imgWidth = imgWidth,

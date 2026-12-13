@@ -308,6 +308,7 @@
     <string name="proxy_port">代理端口</string>
     <string name="proxy_username">用户名</string>
     <string name="proxy_password">密码</string>
+    <string name="proxy_extra_hosts">额外走代理的域名</string>
     <string name="proxy_optional">可选</string>
     <string name="proxy_only_emby">仅代理Emby服务</string>
     <string name="proxy_indicator">代理</string>
@@ -386,5 +387,6 @@
     <string name="source_pref_dv_first">杜比视界优先</string>
     <string name="source_pref_hdr_first">HDR 优先</string>
     <string name="source_pref_smooth">流畅优先（低码率）</string>
+    <string name="source_pref_quality_first">清晰度优先（最高分辨率/码率）</string>
     <string name="source_pref_default">默认排序</string>
 </resources>
