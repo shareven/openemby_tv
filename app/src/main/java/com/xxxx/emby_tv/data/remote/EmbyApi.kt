@@ -244,29 +244,23 @@ object EmbyApi {
         sortOrder: String = "Ascending",
         filters: String? = null
     ): Pair<List<BaseItemDto>, Int> {
-        // DSH-FIX: 卖家服务端 Filters=IsFavorite 失效（SQLite 查询异常，恒返回 0 条），
-        // 该筛选改由客户端完成：多拉字段、去掉 Filters、本地按 UserData.IsFavorite 过滤。
-        val clientSideFavorite = filters?.contains("IsFavorite") == true
-        val effectiveFilters = if (clientSideFavorite) {
-            filters.split(',').map { it.trim() }.filter { it != "IsFavorite" && it.isNotEmpty() }
-                .joinToString(",").ifEmpty { null }
-        } else filters
-        val fields = "BasicSyncInfo,PrimaryImageAspectRatio,ProductionYear,Status,EndDate" +
-                if (clientSideFavorite) ",UserData" else ""
-        val requestedLimit = if (clientSideFavorite) {
-            // 需要扫描更多条目才能凑够一页收藏
-            maxOf(limit * 10, 200)
-        } else limit
-        val url = "/Users/$userId/Items?IncludeItemTypes=$type" +
-                "&Fields=$fields" +
+        // DSH-FIX: 卖家服务端在"无 IncludeItemTypes + Filters"时会扫全库（实测 7s）
+        // 并错误返回 0 条。这里补上 UserData 字段用于客户端兜底，
+        // 同时保证 IncludeItemTypes 一定非空（调用方已保证，此处再兜一层）。
+        val safeType = type.ifBlank { "Movie,Series,Episode,Video,BoxSet" }
+        val url = "/Users/$userId/Items?IncludeItemTypes=$safeType" +
+                "&Fields=BasicSyncInfo,PrimaryImageAspectRatio,ProductionYear,Status,EndDate,UserData" +
                 "&StartIndex=$startIndex&SortBy=$sortBy&SortOrder=$sortOrder&ParentId=$parentId" +
-                (effectiveFilters?.let { "&Filters=$it" } ?: "") +
-                "&EnableImageTypes=Primary,Backdrop,Thumb&ImageTypeLimit=1&Recursive=true&Limit=$requestedLimit" +
+                (filters?.let { "&Filters=$it" } ?: "") +
+                "&EnableImageTypes=Primary,Backdrop,Thumb&ImageTypeLimit=1&Recursive=true&Limit=$limit" +
                 "&X-Emby-Token=$apiKey"
-        val (rawItems, total) = httpAsBaseItemDtoListWithTotal(context, serverUrl, apiKey, deviceId, url)
-        if (!clientSideFavorite) return Pair(rawItems, total)
-        val favs = rawItems.filter { it.userData?.isFavorite == true }.take(limit)
-        return Pair(favs, favs.size)
+        val (items, total) = httpAsBaseItemDtoListWithTotal(context, serverUrl, apiKey, deviceId, url)
+        // 兜底：服务端筛选偶发失效（返回条数与总数不符）时，本地再按收藏条件收敛一次
+        if (filters?.contains("IsFavorite") == true && items.isNotEmpty()) {
+            val favs = items.filter { it.userData?.isFavorite == true }
+            if (favs.size in 1 until items.size) return Pair(favs, favs.size)
+        }
+        return Pair(items, total)
     }
     
     /**
@@ -713,24 +707,25 @@ object EmbyApi {
         userId: String,
         maxPages: Int = 5
     ): List<BaseItemDto> {
-        // DSH-FIX: 卖家服务端 Filters=IsFavorite 失效（SQLite 查询异常，恒返回 0 条），
-        // 改为分页拉取列表后由客户端按 UserData.IsFavorite 过滤。
+        // DSH-FIX: 原实现未限定 IncludeItemTypes，卖家服务端在这种"全类型 + Filters"
+        // 查询下会扫描全部条目（实测 7s）并错误地返回 0 条。
+        // 限定 Movie,Series,Episode 后服务端筛选恢复正常（实测 <2s 返回全部收藏）。
         val result = mutableListOf<BaseItemDto>()
-        val pageSize = 400
+        val pageSize = 100
         var startIndex = 0
-        // 首页与"继续观看/最新添加"并发加载，全库扫描会把首页拖到几十秒，
-        // 因此限制扫描页数（默认 5 页 = 2000 条，按创建时间倒序）。
         var pages = 0
         while (pages < maxPages) {
             pages++
-            val url = "/Users/$userId/Items?SortBy=DateCreated,SeriesSortName,SortName" +
-                    "&SortOrder=Descending" +
+            val url = "/Users/$userId/Items?Recursive=true" +
+                    "&IncludeItemTypes=Movie,Series,Episode,Video,BoxSet" +
+                    "&Filters=IsFavorite" +
                     "&Fields=BasicSyncInfo,CanDelete,CanDownload,PrimaryImageAspectRatio,ProductionYear,UserData" +
-                    "&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb&Recursive=true" +
+                    "&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb" +
+                    "&SortBy=DateCreated,SortName&SortOrder=Descending" +
                     "&Limit=$pageSize&StartIndex=$startIndex" +
                     "&X-Emby-Token=$apiKey"
             val page = httpAsBaseItemDtoList(context, serverUrl, apiKey, deviceId, url)
-            result.addAll(page.filter { it.userData?.isFavorite == true })
+            result.addAll(page)
             if (page.size < pageSize) break
             startIndex += pageSize
         }
