@@ -137,11 +137,16 @@ private var audioSafeModeChannels = -1
 private const val AUDIO_RECOVERY_TAG = "AudioRecovery"
 private const val SPEED_TUNNEL_TAG = "SpeedTunnel"
 
-// DSH-FIX: 媒体流请求专用 User-Agent。
+// DSH-FIX: 媒体流请求专用 User-Agent 候选表（按顺序使用）。
 // 部分第三方 Emby 中转服务端会把 "shareven/openemby_tv" 这个 UA 直接拉黑，
-// 表现是第一跳 /emby/videos/... 正常 302，第二跳拿到 403 Forbidden（513 字节）。
-// 实测换成通用 UA 后同一签名链接返回 200/206，故媒体流单独使用通用 UA。
-private const val STREAM_USER_AGENT = "okhttp/5.0.0-alpha.14"
+// 表现是第一跳 /emby/videos/... 正常 302，第二跳拿到 403 Forbidden（约 513 字节）。
+// 实测换成通用 UA 后同一签名链接返回 200/206。
+// 这里默认就用通用 UA；若上游按 403/404 拒绝，会自动切到下一个候选重建播放器重试。
+private val STREAM_USER_AGENTS = listOf(
+    "okhttp/5.0.0-alpha.14",
+    "okhttp/4.12.0",
+    "ExoPlayerLib/2.18.7",
+)
 
 /**
  * DSH-FIX: 联发科（MTK）硬解对齐修复。
@@ -404,6 +409,8 @@ fun PlayerScreen(
 
     // 用于跟踪是否已经尝试过转码回退
     var hasTriedTranscodeFallback by remember { mutableStateOf(false) }
+    // DSH-FIX: 媒体流 UA 被上游拒绝(403/404)时，换用备用 UA 重建播放器的次数
+    var streamUaRetryCount by remember { mutableStateOf(0) }
     var currentTracks by remember { mutableStateOf<Tracks?>(null) }
 
     // 因 MKV zlib 压缩等原因改由 Emby 服务器提取外挂 SRT 的字幕索引集合
@@ -726,9 +733,9 @@ fun PlayerScreen(
     // 外层必须包 DefaultDataSource：本地字幕外挂是 file:// Uri，
     // OkHttpDataSource 只支持 http(s)，直连会导致外挂轨加载失败（字幕不显示）
     // DSH-FIX: 部分中转服务端会把 EmbyApi.CLIENT 这个 User-Agent 拉黑（返回 403）。
-    // 视频流请求改用通用 UA，其余 X-Emby-* 头保持不变。
+    // 视频流请求改用通用 UA（被拒时自动切下一个候选），其余 X-Emby-* 头保持不变。
     val okHttpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
-        .setUserAgent(STREAM_USER_AGENT)
+        .setUserAgent(STREAM_USER_AGENTS[streamUaRetryCount.coerceIn(0, STREAM_USER_AGENTS.lastIndex)])
         .setDefaultRequestProperties(
             mapOf(
                 "X-Emby-Client" to EmbyApi.CLIENT,
@@ -1959,6 +1966,21 @@ fun PlayerScreen(
                             android.widget.Toast.LENGTH_LONG
                         ).show()
                     }
+                    return
+                }
+                // DSH-FIX: 媒体流被上游按 UA 拒绝（403/404）→ 换备用 UA 重建播放器重试。
+                // 典型场景：第三方 Emby 中转服务端把 "shareven/openemby_tv" 这个 User-Agent
+                // 列入黑名单，第一跳 /emby/videos/... 正常 302，第二跳的签名直链直接 403。
+                if ((httpStatusCode == 403 || httpStatusCode == 404) &&
+                    streamUaRetryCount < STREAM_USER_AGENTS.size - 1
+                ) {
+                    streamUaRetryCount++
+                    Log.w(
+                        "PlayerScreen",
+                        "媒体流返回 $httpStatusCode，切换备用 User-Agent " +
+                            "-> ${STREAM_USER_AGENTS[streamUaRetryCount]} 后重试"
+                    )
+                    playbackTrigger++
                     return
                 }
                 // 音频输出类错误 → 交给音频自动恢复（安全模式重建/无声降级），不消耗一次性的转码回退
