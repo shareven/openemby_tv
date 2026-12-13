@@ -10,8 +10,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.heightIn
 import com.xxxx.emby_tv.data.model.BaseItemDto
 import com.xxxx.emby_tv.data.model.PersonInfo
 import androidx.compose.ui.res.stringResource
@@ -26,7 +28,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Brush
@@ -38,7 +39,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import coil3.compose.SubcomposeAsyncImage
@@ -47,6 +47,7 @@ import com.xxxx.emby_tv.ui.viewmodel.DetailViewModel
 import com.xxxx.emby_tv.util.ErrorHandler
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun MediaDetailScreen(
     seriesId: String,
@@ -60,6 +61,8 @@ fun MediaDetailScreen(
     
     val mediaInfo = detailViewModel.mediaInfo
     val playButtonFocusRequester = remember { FocusRequester() }
+    // DSH-FIX: 选集区间 tag 点击后需要滚动网格，用组合作用域启动协程
+    val coroutineScope = rememberCoroutineScope()
 
     // Series Data State
     var seasons by remember { mutableStateOf<List<BaseItemDto>?>(null) }
@@ -347,8 +350,38 @@ fun MediaDetailScreen(
 
                                 // DSH-FIX: 集数很多（如 200 集）时横向 LazyRow 要一集集翻，
                                 // 改为自适应列数的纵向网格，一屏能看十几集，翻页少得多。
+                                // 再叠加一排分段 tag（≤100 集按 20 集一段，更长的按 40/50 集一段），
+                                // 点 tag 直接滚到对应区间开头，200 集的话点一下就到位。
+                                val chunkSize = remember(seasonEpisodes.size) {
+                                    episodeChunkSize(seasonEpisodes.size)
+                                }
+                                val gridState = rememberLazyGridState()
+
+                                if (seasonEpisodes.size > chunkSize) {
+                                    val chunkCount =
+                                        (seasonEpisodes.size + chunkSize - 1) / chunkSize
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 32.dp)
+                                    ) {
+                                        items(chunkCount) { c ->
+                                            val from = c * chunkSize + 1
+                                            val to = minOf(seasonEpisodes.size, (c + 1) * chunkSize)
+                                            EpisodeRangeChip(
+                                                label = "$from-$to",
+                                                onClick = {
+                                                    coroutineScope.launch {
+                                                        gridState.scrollToItem(from - 1)
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+
                                 LazyVerticalGrid(
                                     columns = GridCells.Adaptive(minSize = 260.dp),
+                                    state = gridState,
                                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(16.dp),
                                     contentPadding = PaddingValues(horizontal = 32.dp, vertical = 8.dp),
@@ -627,5 +660,36 @@ fun PersonCard(
                 modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp)
             )
         }
+    }
+}
+
+/** 选集分段大小：100 集以内每 20 集一段，更长时按 40/50 集递进，避免 tag 太多 */
+fun episodeChunkSize(total: Int): Int = when {
+    total <= 100 -> 20
+    total <= 300 -> 40
+    total <= 600 -> 50
+    else -> 100
+}
+
+/** 选集区间跳转 tag */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun EpisodeRangeChip(label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(50)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.1f),
+            contentColor = Color.White,
+            focusedContainerColor = MaterialTheme.colorScheme.secondary,
+            focusedContentColor = MaterialTheme.colorScheme.onSecondary
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+        )
     }
 }
