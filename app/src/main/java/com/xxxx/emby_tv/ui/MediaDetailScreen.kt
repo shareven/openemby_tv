@@ -34,6 +34,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -359,6 +361,16 @@ fun MediaDetailScreen(
                                 }
                                 val gridState = rememberLazyGridState()
 
+                                // 诊断：确认分区 tag 到底有没有被算出来（排查"看不到 tag"用）
+                                LaunchedEffect(seasonName, seasonEpisodes.size) {
+                                    android.util.Log.i(
+                                        "DSH_CHUNK",
+                                        "季节=$seasonName 集数=${seasonEpisodes.size} " +
+                                            "分段=$chunkSize 段数=" +
+                                            ((seasonEpisodes.size + chunkSize - 1) / chunkSize)
+                                    )
+                                }
+
                                 if (seasonEpisodes.size > chunkSize) {
                                     val chunkCount =
                                         (seasonEpisodes.size + chunkSize - 1) / chunkSize
@@ -677,21 +689,18 @@ fun episodeChunkSize(total: Int): Int = when {
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun EpisodeRangeChip(label: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(50)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.1f),
-            contentColor = Color.White,
-            focusedContainerColor = MaterialTheme.colorScheme.secondary,
-            focusedContentColor = MaterialTheme.colorScheme.onSecondary
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f)
+    // 用最朴素的 Box + clickable，避免 TV Surface 在部分主题下高度被压成 0 导致"看不见"
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = 0.12f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+            color = Color.White
         )
     }
 }
