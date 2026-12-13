@@ -54,6 +54,14 @@ object HttpClient {
 
     private fun loadClientConfig(context: Context): ClientConfig {
         val prefs = PreferencesManager(context)
+        // DSH-FIX: 读取额外代理域名（逗号/空格分隔），也兼容旧键 streamProxyHost
+        val extraHosts = (listOf(
+            prefs.getString("extraProxyHost", "") ?: "",
+            prefs.getString("streamProxyHost", "") ?: ""
+        ).flatMap { it.split(',', ' ', ';') })
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
         return if (prefs.proxyEnabled && prefs.proxyHost.isNotEmpty()) {
             ClientConfig(
                 enabled = true,
@@ -62,7 +70,8 @@ object HttpClient {
                 port = prefs.proxyPort,
                 username = prefs.proxyUsername,
                 password = prefs.proxyPassword,
-                trustAllCertificates = prefs.trustAllCertificates
+                trustAllCertificates = prefs.trustAllCertificates,
+                extraProxyHosts = extraHosts
             )
         } else {
             ClientConfig(trustAllCertificates = prefs.trustAllCertificates)
@@ -91,10 +100,7 @@ object HttpClient {
             val embyHost = extractEmbyHost(context)
             // DSH-FIX: 卖家/中转 Emby 播放入口常 302 跳到别的域名（如 cflocal.xxlb.net）供流，
             // 原来只对 Emby 主域名走代理，跳转后直连就废了。这里把实际播放流域名也纳入代理范围。
-            val extraProxyHosts = listOf(
-                prefs.getString("streamProxyHost", "") ?: "",
-                prefs.getString("extraProxyHost", "") ?: ""
-            ).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+            val extraProxyHosts = config.extraProxyHosts
 
             builder.proxySelector(object : ProxySelector() {
                 override fun select(uri: URI): List<Proxy> {
@@ -186,6 +192,8 @@ object HttpClient {
         val port: Int = 1080,
         val username: String = "",
         val password: String = "",
-        val trustAllCertificates: Boolean = false
+        val trustAllCertificates: Boolean = false,
+        // DSH-FIX: 额外走代理的域名（播放流 302 跳转后的中转域名等）
+        val extraProxyHosts: List<String> = emptyList()
     )
 }
