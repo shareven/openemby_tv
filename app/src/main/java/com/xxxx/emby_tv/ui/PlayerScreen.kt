@@ -529,7 +529,17 @@ fun PlayerScreen(
                     }
                     combined
                 } else {
-                    dvDecoders
+                    // DSH-FIX: 非杜比视界片源直接按真实 mimeType 取解码器列表。
+                    // 原实现落到 dvDecoders（即上面按 mimeType 查到的结果），逻辑上虽等价，
+                    // 但这里显式重查一次并在为空时兜底，避免个别电视上报的解码器列表为空导致
+                    // 硬解无法启用、进而出现黑屏/闪退。
+                    val normalDecoders =
+                        MediaCodecUtil.getDecoderInfos(mimeType, requiresSecure, requiresTunneling)
+                    if (normalDecoders.isNotEmpty()) {
+                        normalDecoders
+                    } else {
+                        dvDecoders
+                    }
                 }
             }
 
