@@ -1134,8 +1134,16 @@ fun PlayerScreen(
                 // 获取转码URL - 优先使用直链
                 val path = source?.directStreamUrl ?: source?.transcodingUrl
 
-                if (path != null) {
-                    val newVideoUrl = "${serverUrl}/emby$path"
+                // DSH-FIX: 卖家反代不给 directStreamUrl/transcodingUrl 时，用裸流地址兜底
+                val fallbackUrl = if (path == null) {
+                    val msId = source?.id.orEmpty()
+                    "${serverUrl}/Videos/${mediaId}/stream?Static=true" +
+                        "&MediaSourceId=$msId&DeviceId=${repository.deviceId}&api_key=$apiKey"
+                } else null
+
+                if (path != null || fallbackUrl != null) {
+                    val newVideoUrl = fallbackUrl ?: "${serverUrl}/emby$path"
+                    Log.i("DSH_URL", "转码回退 newVideoUrl=$newVideoUrl")
 
                     // 切换到主线程更新UI
                     withContext(Dispatchers.Main) {
@@ -1448,6 +1456,18 @@ fun PlayerScreen(
 
 
             videoUrl = if (path != null) "${serverUrl}/emby$path" else null
+            // DSH-FIX: PlaybackInfo 未返回 directStreamUrl/transcodingUrl 时，按 RainPlayer 的实测格式
+            // 拼接裸路径 /Videos/{id}/stream?Static=true&MediaSourceId=..&DeviceId=..&api_key=..
+            // （卖家反代只给 /emby 前缀放 API，媒体流必须在根路径，否则 404）
+            if (videoUrl == null) {
+                val fallbackId = mediaId.ifBlank { source?.itemId.orEmpty() }
+                if (fallbackId.isNotBlank()) {
+                    val msId = source?.id.orEmpty()
+                    videoUrl = "${serverUrl}/Videos/$fallbackId/stream?Static=true" +
+                        "&MediaSourceId=$msId&DeviceId=${repository.deviceId}&api_key=$apiKey"
+                }
+            }
+            Log.i("DSH_URL", "videoUrl=$videoUrl")
             hasReportedPlaying = false
         } catch (e: Throwable) {
             Log.e("PlayerScreen", "加载播放信息失败", e)
