@@ -244,13 +244,29 @@ object EmbyApi {
         sortOrder: String = "Ascending",
         filters: String? = null
     ): Pair<List<BaseItemDto>, Int> {
+        // DSH-FIX: 卖家服务端 Filters=IsFavorite 失效（SQLite 查询异常，恒返回 0 条），
+        // 该筛选改由客户端完成：多拉字段、去掉 Filters、本地按 UserData.IsFavorite 过滤。
+        val clientSideFavorite = filters?.contains("IsFavorite") == true
+        val effectiveFilters = if (clientSideFavorite) {
+            filters.split(',').map { it.trim() }.filter { it != "IsFavorite" && it.isNotEmpty() }
+                .joinToString(",").ifEmpty { null }
+        } else filters
+        val fields = "BasicSyncInfo,PrimaryImageAspectRatio,ProductionYear,Status,EndDate" +
+                if (clientSideFavorite) ",UserData" else ""
+        val requestedLimit = if (clientSideFavorite) {
+            // 需要扫描更多条目才能凑够一页收藏
+            maxOf(limit * 10, 200)
+        } else limit
         val url = "/Users/$userId/Items?IncludeItemTypes=$type" +
-                "&Fields=BasicSyncInfo,PrimaryImageAspectRatio,ProductionYear,Status,EndDate" +
+                "&Fields=$fields" +
                 "&StartIndex=$startIndex&SortBy=$sortBy&SortOrder=$sortOrder&ParentId=$parentId" +
-                (filters?.let { "&Filters=$it" } ?: "") +
-                "&EnableImageTypes=Primary,Backdrop,Thumb&ImageTypeLimit=1&Recursive=true&Limit=$limit" +
+                (effectiveFilters?.let { "&Filters=$it" } ?: "") +
+                "&EnableImageTypes=Primary,Backdrop,Thumb&ImageTypeLimit=1&Recursive=true&Limit=$requestedLimit" +
                 "&X-Emby-Token=$apiKey"
-        return httpAsBaseItemDtoListWithTotal(context, serverUrl, apiKey, deviceId, url)
+        val (rawItems, total) = httpAsBaseItemDtoListWithTotal(context, serverUrl, apiKey, deviceId, url)
+        if (!clientSideFavorite) return Pair(rawItems, total)
+        val favs = rawItems.filter { it.userData?.isFavorite == true }.take(limit)
+        return Pair(favs, favs.size)
     }
     
     /**
@@ -694,14 +710,31 @@ object EmbyApi {
         serverUrl: String,
         apiKey: String,
         deviceId: String,
-        userId: String
+        userId: String,
+        maxPages: Int = 5
     ): List<BaseItemDto> {
-        val url = "/Users/$userId/Items?SortBy=SeriesSortName,ParentIndexNumber,IndexNumber,SortName" +
-                "&SortOrder=Ascending&Filters=IsFavorite" +
-                "&Fields=BasicSyncInfo,CanDelete,CanDownload,PrimaryImageAspectRatio,ProductionYear" +
-                "&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb&Recursive=true&Limit=20" +
-                "&X-Emby-Token=$apiKey"
-        return httpAsBaseItemDtoList(context, serverUrl, apiKey, deviceId, url)
+        // DSH-FIX: 卖家服务端 Filters=IsFavorite 失效（SQLite 查询异常，恒返回 0 条），
+        // 改为分页拉取列表后由客户端按 UserData.IsFavorite 过滤。
+        val result = mutableListOf<BaseItemDto>()
+        val pageSize = 400
+        var startIndex = 0
+        // 首页与"继续观看/最新添加"并发加载，全库扫描会把首页拖到几十秒，
+        // 因此限制扫描页数（默认 5 页 = 2000 条，按创建时间倒序）。
+        var pages = 0
+        while (pages < maxPages) {
+            pages++
+            val url = "/Users/$userId/Items?SortBy=DateCreated,SeriesSortName,SortName" +
+                    "&SortOrder=Descending" +
+                    "&Fields=BasicSyncInfo,CanDelete,CanDownload,PrimaryImageAspectRatio,ProductionYear,UserData" +
+                    "&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb&Recursive=true" +
+                    "&Limit=$pageSize&StartIndex=$startIndex" +
+                    "&X-Emby-Token=$apiKey"
+            val page = httpAsBaseItemDtoList(context, serverUrl, apiKey, deviceId, url)
+            result.addAll(page.filter { it.userData?.isFavorite == true })
+            if (page.size < pageSize) break
+            startIndex += pageSize
+        }
+        return result
     }
 
     // ==================== 版本更新 ====================
