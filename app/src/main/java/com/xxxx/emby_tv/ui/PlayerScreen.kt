@@ -74,6 +74,11 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.BandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
@@ -494,6 +499,42 @@ fun PlayerScreen(
                     )
                 }
             }
+            // DSH-FIX: 用自定义视频渲染器，对非 16 对齐的分辨率（如 3840x1636）做尺寸对齐，
+            // 规避 MTK C2MtkVdecTv 的 graphic.bq fetch block err status:22 崩溃。
+            override fun buildVideoRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                eventHandler: Handler,
+                eventListener: VideoRendererEventListener,
+                out: ArrayList<Renderer>
+            ) {
+                out.add(
+                    createAlignedVideoRenderer(
+                        context,
+                        mediaCodecSelector,
+                        eventHandler,
+                        eventListener
+                    )
+                )
+                // 扩展（FFmpeg）视频渲染器照旧追加，模式沿用父类传入值
+                if (extensionRendererMode != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF) {
+                    try {
+                        val ffmpegClass =
+                            Class.forName("androidx.media3.decoder.ffmpeg.FfmpegVideoRenderer")
+                        val ctor = ffmpegClass.getConstructor(
+                            Long::class.javaPrimitiveType
+                        )
+                        @Suppress("UNCHECKED_CAST")
+                        val ffmpeg = ctor.newInstance(5000L) as Renderer
+                        out.add(ffmpeg)
+                        Log.i("DSH_ALIGN", "已追加 FfmpegVideoRenderer 作为回落渲染器")
+                    } catch (e: Throwable) {
+                        Log.w("DSH_ALIGN", "FfmpegVideoRenderer 不可用，仅使用硬解", e)
+                    }
+                }
+            }
         }.apply {
             // 1. 核心：增加解码器自动降级判断
             setMediaCodecSelector { mimeType, requiresSecure, requiresTunneling ->
@@ -551,6 +592,72 @@ fun PlayerScreen(
 
             // 这确保了渲染器能够处理复杂的字幕样式
             setEnableDecoderFallback(true)
+        }
+    }
+
+    /**
+     * DSH-FIX: 联发科（MTK）硬解对齐修复。
+     *
+     * 现象：小米电视（MTK C2MtkVdecTv）播放 3840x1636 这类"高度不是 16 的倍数"的 HEVC 片源时
+     * 闪退 / 报"播放失败"，logcat 持续输出：
+     *   E C2MtkVdecTv_C2MIX: newBuffer_l [level_1.no_bm.graphic.bq] fetch block err status:22
+     *   mContinueFailCnt: 15360
+     *
+     * 原因：该解码器 dumpsys media.player 声明 block-size = "16x16"，即输出缓冲区按 16x16 块分配。
+     * 1636 = 16*102 + 4，尾部 4 行凑不满一个块，graphic.bq 分配失败并无限重试 → 最终播放失败。
+     * 16 对齐的 1080p / 2160p 片源不受影响，所以"有的能播有的不能播"。
+     *
+     * 修法：在把 Format 交给解码器之前，把宽高向上对齐到 16 的倍数（1636 → 1648），
+     * 解码器就能正常分配缓冲；PlayerView 按原始画面比例裁切显示，观感无差异。
+     */
+    fun alignFormat16(format: androidx.media3.common.Format): androidx.media3.common.Format {
+        val w = if (format.width > 0) (format.width + 15) / 16 * 16 else format.width
+        val h = if (format.height > 0) (format.height + 15) / 16 * 16 else format.height
+        if (w == format.width && h == format.height) return format
+        Log.i(
+            "DSH_ALIGN",
+            "视频尺寸对齐 16: ${format.width}x${format.height} -> ${w}x$h (codec=${format.sampleMimeType})"
+        )
+        val maxW = if (format.maxInputSize > 0) format.maxInputSize else w * h * 4
+        return format.buildUpon()
+            .setWidth(w)
+            .setHeight(h)
+            .setMaxInputSize(maxW)
+            .build()
+    }
+
+    /**
+     * DSH-FIX: 自定义视频渲染器，落地上面的 16 对齐。
+     */
+    @UnstableApi
+    fun createAlignedVideoRenderer(
+        context: Context,
+        mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+        eventHandler: Handler,
+        eventListener: VideoRendererEventListener
+    ): MediaCodecVideoRenderer {
+        return object : MediaCodecVideoRenderer(
+            context,
+            mediaCodecSelector,
+            5000L,
+            /* enableDecoderFallback= */ true,
+            eventHandler,
+            eventListener,
+            /* maxDroppedFramesToNotify= */ 0
+        ) {
+            override fun getCodecMaxInputSize(
+                codecInfo: MediaCodecInfo,
+                format: androidx.media3.common.Format,
+                streamSize: Int
+            ): Int {
+                val aligned = alignFormat16(format)
+                return super.getCodecMaxInputSize(codecInfo, aligned, streamSize)
+            }
+
+            override fun processOutputFormat(
+                codec: MediaCodecAdapter,
+                format: androidx.media3.common.Format
+            ): androidx.media3.common.Format = alignFormat16(format)
         }
     }
 
@@ -2336,4 +2443,3 @@ fun PlayerScreen(
         }
     } // 最外层纯黑背景 Box 闭合
 }
-
