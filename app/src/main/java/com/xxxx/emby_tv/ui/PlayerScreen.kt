@@ -138,6 +138,83 @@ private const val AUDIO_RECOVERY_TAG = "AudioRecovery"
 private const val SPEED_TUNNEL_TAG = "SpeedTunnel"
 
 /**
+ * DSH-FIX: 联发科（MTK）硬解对齐修复。
+ *
+ * 现象：小米电视（MTK C2MtkVdecTv）播放 3840x1636 这类"高度不是 16 的倍数"的 HEVC 片源时
+ * 闪退 / 报"播放失败"，logcat 持续输出：
+ *   E C2MtkVdecTv_C2MIX: newBuffer_l [level_1.no_bm.graphic.bq] fetch block err status:22
+ *   mContinueFailCnt: 15360
+ *
+ * 原因：该解码器 dumpsys media.player 声明 block-size = "16x16"，即输出缓冲区按 16x16 块分配。
+ * 1636 = 16*102 + 4，尾部 4 行凑不满一个块，graphic.bq 分配失败并无限重试 → 最终播放失败。
+ * 16 对齐的 1080p / 2160p 片源不受影响，所以"有的能播有的不能播"。
+ *
+ * 修法：在把 Format 交给解码器之前，把宽高向上对齐到 16 的倍数（1636 → 1648），
+ * 解码器就能正常分配缓冲；PlayerView 按原始画面比例裁切显示，观感无差异。
+ */
+fun alignFormat16(format: androidx.media3.common.Format): androidx.media3.common.Format {
+    val w = if (format.width > 0) (format.width + 15) / 16 * 16 else format.width
+    val h = if (format.height > 0) (format.height + 15) / 16 * 16 else format.height
+    if (w == format.width && h == format.height) return format
+    Log.i(
+        "DSH_ALIGN",
+        "视频尺寸对齐 16: ${format.width}x${format.height} -> ${w}x$h (codec=${format.sampleMimeType})"
+    )
+    val maxW = if (format.maxInputSize > 0) format.maxInputSize else w * h * 4
+    return format.buildUpon()
+        .setWidth(w)
+        .setHeight(h)
+        .setMaxInputSize(maxW)
+        .build()
+}
+
+/**
+ * DSH-FIX: 自定义视频渲染器，落地上面的 16 对齐。
+ */
+@UnstableApi
+fun createAlignedVideoRenderer(
+    context: Context,
+    mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+    eventHandler: Handler,
+    eventListener: VideoRendererEventListener,
+    allowedVideoJoiningTimeMs: Long = 5000L
+): MediaCodecVideoRenderer {
+    return object : MediaCodecVideoRenderer(
+        context,
+        mediaCodecSelector,
+        allowedVideoJoiningTimeMs,
+        /* enableDecoderFallback= */ true,
+        eventHandler,
+        eventListener,
+        /* maxDroppedFramesToNotify= */ 0
+    ) {
+        /**
+         * 关键点：KEY_WIDTH / KEY_HEIGHT 就是在 getMediaFormat 里写到解码器上的。
+         * 在这里把交给解码器的宽高改成 16 对齐值（1636 → 1648），
+         * MTK C2MtkVdecTv 的 graphic.bq 就能按整块分配输出缓冲。
+         */
+        override fun getMediaFormat(
+            format: androidx.media3.common.Format,
+            codecMimeType: String,
+            codecMaxValues: CodecMaxValues,
+            codecOperatingRate: Float,
+            deviceNeedsNoPostProcessWorkaround: Boolean,
+            tunnelingAudioSessionId: Int
+        ): android.media.MediaFormat {
+            val aligned = alignFormat16(format)
+            return super.getMediaFormat(
+                aligned,
+                codecMimeType,
+                codecMaxValues,
+                codecOperatingRate,
+                deviceNeedsNoPostProcessWorkaround,
+                tunnelingAudioSessionId
+            )
+        }
+    }
+}
+
+/**
  * 手写声道混合矩阵。不使用 ChannelMixingMatrix.create()：
  * 它只实现了少数组合（如 6->2、8->2），对 3->2、4->2、5->2、7->2 等会直接抛
  * UnsupportedOperationException（曾导致进入播放页即闪退）。
@@ -596,84 +673,7 @@ fun PlayerScreen(
         }
     }
 
-    /**
-     * DSH-FIX: 联发科（MTK）硬解对齐修复。
-     *
-     * 现象：小米电视（MTK C2MtkVdecTv）播放 3840x1636 这类"高度不是 16 的倍数"的 HEVC 片源时
-     * 闪退 / 报"播放失败"，logcat 持续输出：
-     *   E C2MtkVdecTv_C2MIX: newBuffer_l [level_1.no_bm.graphic.bq] fetch block err status:22
-     *   mContinueFailCnt: 15360
-     *
-     * 原因：该解码器 dumpsys media.player 声明 block-size = "16x16"，即输出缓冲区按 16x16 块分配。
-     * 1636 = 16*102 + 4，尾部 4 行凑不满一个块，graphic.bq 分配失败并无限重试 → 最终播放失败。
-     * 16 对齐的 1080p / 2160p 片源不受影响，所以"有的能播有的不能播"。
-     *
-     * 修法：在把 Format 交给解码器之前，把宽高向上对齐到 16 的倍数（1636 → 1648），
-     * 解码器就能正常分配缓冲；PlayerView 按原始画面比例裁切显示，观感无差异。
-     */
-    fun alignFormat16(format: androidx.media3.common.Format): androidx.media3.common.Format {
-        val w = if (format.width > 0) (format.width + 15) / 16 * 16 else format.width
-        val h = if (format.height > 0) (format.height + 15) / 16 * 16 else format.height
-        if (w == format.width && h == format.height) return format
-        Log.i(
-            "DSH_ALIGN",
-            "视频尺寸对齐 16: ${format.width}x${format.height} -> ${w}x$h (codec=${format.sampleMimeType})"
-        )
-        val maxW = if (format.maxInputSize > 0) format.maxInputSize else w * h * 4
-        return format.buildUpon()
-            .setWidth(w)
-            .setHeight(h)
-            .setMaxInputSize(maxW)
-            .build()
-    }
-
-    /**
-     * DSH-FIX: 自定义视频渲染器，落地上面的 16 对齐。
-     */
-    @UnstableApi
-    fun createAlignedVideoRenderer(
-        context: Context,
-        mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
-        eventHandler: Handler,
-        eventListener: VideoRendererEventListener,
-        allowedVideoJoiningTimeMs: Long = 5000L
-    ): MediaCodecVideoRenderer {
-        return object : MediaCodecVideoRenderer(
-            context,
-            mediaCodecSelector,
-            allowedVideoJoiningTimeMs,
-            /* enableDecoderFallback= */ true,
-            eventHandler,
-            eventListener,
-            /* maxDroppedFramesToNotify= */ 0
-        ) {
-            /**
-             * 关键点：KEY_WIDTH / KEY_HEIGHT 就是在 getMediaFormat 里写到解码器上的。
-             * 在这里把交给解码器的宽高改成 16 对齐值（1636 → 1648），
-             * MTK C2MtkVdecTv 的 graphic.bq 就能按整块分配输出缓冲。
-             */
-            override fun getMediaFormat(
-                format: androidx.media3.common.Format,
-                codecMimeType: String,
-                codecMaxValues: CodecMaxValues,
-                codecOperatingRate: Float,
-                deviceNeedsNoPostProcessWorkaround: Boolean,
-                tunnelingAudioSessionId: Int
-            ): android.media.MediaFormat {
-                val aligned = alignFormat16(format)
-                return super.getMediaFormat(
-                    aligned,
-                    codecMimeType,
-                    codecMaxValues,
-                    codecOperatingRate,
-                    deviceNeedsNoPostProcessWorkaround,
-                    tunnelingAudioSessionId
-                )
-            }
-        }
-    }
-
-    // 同步检查并修复约束条件 - 在 loadControl 创建之前执行
+// 同步检查并修复约束条件 - 在 loadControl 创建之前执行
     if (maxBufferMs < minBufferMs || minBufferMs < rebufferMs || rebufferMs < playbackBufferMs) {
         val defaults = preferencesManager.getBufferDefaults()
         minBufferMs = defaults.minBufferMs
