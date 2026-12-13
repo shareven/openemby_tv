@@ -74,7 +74,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
-import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
@@ -508,6 +507,7 @@ fun PlayerScreen(
                 enableDecoderFallback: Boolean,
                 eventHandler: Handler,
                 eventListener: VideoRendererEventListener,
+                allowedVideoJoiningTimeMs: Long,
                 out: ArrayList<Renderer>
             ) {
                 out.add(
@@ -515,7 +515,8 @@ fun PlayerScreen(
                         context,
                         mediaCodecSelector,
                         eventHandler,
-                        eventListener
+                        eventListener,
+                        allowedVideoJoiningTimeMs
                     )
                 )
                 // 扩展（FFmpeg）视频渲染器照旧追加，模式沿用父类传入值
@@ -634,30 +635,41 @@ fun PlayerScreen(
         context: Context,
         mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
         eventHandler: Handler,
-        eventListener: VideoRendererEventListener
+        eventListener: VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long = 5000L
     ): MediaCodecVideoRenderer {
         return object : MediaCodecVideoRenderer(
             context,
             mediaCodecSelector,
-            5000L,
+            allowedVideoJoiningTimeMs,
             /* enableDecoderFallback= */ true,
             eventHandler,
             eventListener,
             /* maxDroppedFramesToNotify= */ 0
         ) {
-            override fun getCodecMaxInputSize(
-                codecInfo: MediaCodecInfo,
+            /**
+             * 关键点：KEY_WIDTH / KEY_HEIGHT 就是在 getMediaFormat 里写到解码器上的。
+             * 在这里把交给解码器的宽高改成 16 对齐值（1636 → 1648），
+             * MTK C2MtkVdecTv 的 graphic.bq 就能按整块分配输出缓冲。
+             */
+            override fun getMediaFormat(
                 format: androidx.media3.common.Format,
-                streamSize: Int
-            ): Int {
+                codecMimeType: String,
+                codecMaxValues: CodecMaxValues,
+                codecOperatingRate: Float,
+                deviceNeedsNoPostProcessWorkaround: Boolean,
+                tunnelingAudioSessionId: Int
+            ): android.media.MediaFormat {
                 val aligned = alignFormat16(format)
-                return super.getCodecMaxInputSize(codecInfo, aligned, streamSize)
+                return super.getMediaFormat(
+                    aligned,
+                    codecMimeType,
+                    codecMaxValues,
+                    codecOperatingRate,
+                    deviceNeedsNoPostProcessWorkaround,
+                    tunnelingAudioSessionId
+                )
             }
-
-            override fun processOutputFormat(
-                codec: MediaCodecAdapter,
-                format: androidx.media3.common.Format
-            ): androidx.media3.common.Format = alignFormat16(format)
         }
     }
 
