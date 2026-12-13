@@ -977,6 +977,42 @@ fun PlayerScreen(
         }
     }
 
+    // DSH-FIX: 小米/MIUI 电视的屏保不认 keepScreenOn，它看的是系统有没有"正在播放的媒体会话"。
+    // 这里挂一个 MediaSession 把播放态上报给系统，屏保就不会再被拉起来；
+    // 同时持一个 PARTIAL_WAKE_LOCK 兜底，防止息屏定时器在我们调用的间隙生效。
+    DisposableEffect(player) {
+        val ctx = context.applicationContext
+        val powerManager = ctx.getSystemService(android.content.Context.POWER_SERVICE)
+            as? android.os.PowerManager
+        val wakeLock = powerManager?.newWakeLock(
+            android.os.PowerManager.PARTIAL_WAKE_LOCK,
+            "EmbyTV:Playback"
+        )?.apply {
+            setReferenceCounted(false)
+            try {
+                acquire(12 * 60 * 60 * 1000L)
+            } catch (_: Exception) {
+            }
+        }
+        var session: androidx.media3.session.MediaSession? = null
+        try {
+            session = androidx.media3.session.MediaSession.Builder(ctx, player).build()
+            Log.i("DSH_SESSION", "MediaSession 已建立，播放态会上报系统")
+        } catch (e: Exception) {
+            Log.w("DSH_SESSION", "MediaSession 建立失败", e)
+        }
+        onDispose {
+            try {
+                wakeLock?.let { if (it.isHeld) it.release() }
+            } catch (_: Exception) {
+            }
+            try {
+                session?.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     // 应用倍速（player 重建后也需重新应用）
     // 电视端倍速失效的两条根因（media3 中 Sonic 软件变速仅对「非隧道 + PCM」生效）：
     // 1. 隧道模式：shouldApplyAudioProcessorPlaybackParameters 返回 false，倍速被重置 1.0
