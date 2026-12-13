@@ -137,6 +137,12 @@ private var audioSafeModeChannels = -1
 private const val AUDIO_RECOVERY_TAG = "AudioRecovery"
 private const val SPEED_TUNNEL_TAG = "SpeedTunnel"
 
+// DSH-FIX: 媒体流请求专用 User-Agent。
+// 部分第三方 Emby 中转服务端会把 "shareven/openemby_tv" 这个 UA 直接拉黑，
+// 表现是第一跳 /emby/videos/... 正常 302，第二跳拿到 403 Forbidden（513 字节）。
+// 实测换成通用 UA 后同一签名链接返回 200/206，故媒体流单独使用通用 UA。
+private const val STREAM_USER_AGENT = "okhttp/5.0.0-alpha.14"
+
 /**
  * DSH-FIX: 联发科（MTK）硬解对齐修复。
  *
@@ -719,8 +725,10 @@ fun PlayerScreen(
 // 创建支持 OkHttp 的工厂
     // 外层必须包 DefaultDataSource：本地字幕外挂是 file:// Uri，
     // OkHttpDataSource 只支持 http(s)，直连会导致外挂轨加载失败（字幕不显示）
+    // DSH-FIX: 部分中转服务端会把 EmbyApi.CLIENT 这个 User-Agent 拉黑（返回 403）。
+    // 视频流请求改用通用 UA，其余 X-Emby-* 头保持不变。
     val okHttpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
-        .setUserAgent(EmbyApi.CLIENT + "/" + CLIENT_VERSION)
+        .setUserAgent(STREAM_USER_AGENT)
         .setDefaultRequestProperties(
             mapOf(
                 "X-Emby-Client" to EmbyApi.CLIENT,
