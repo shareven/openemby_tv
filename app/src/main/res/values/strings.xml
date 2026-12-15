@@ -107,6 +107,10 @@
     <string name="subtitle_earlier">Earlier</string>
     <string name="subtitle_later">Later</string>
     <string name="subtitle_position_hint">All text subtitles move to the set position; bitmap subtitles (PGS) stay in place</string>
+    <string name="hdr_subtitle_brightness">HDR Subtitle Brightness</string>
+    <string name="hdr_subtitle_brightness_hint">Only applies during HDR playback; lower it if subtitles look too bright</string>
+    <string name="subtitle_dimmer">Dimmer</string>
+    <string name="subtitle_brighter">Brighter</string>
     <!-- Online subtitle search -->
     <string name="search_online_subtitles">Search Online Subtitles</string>
     <string name="search_online_subtitles_hint">Search subtitles from your Emby server or client and apply instantly</string>

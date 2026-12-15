@@ -25,8 +25,8 @@ android {
         applicationId = "com.xxxx.emby_tv"
         minSdk = 23
         targetSdk = 36
-        versionName = "2.0.29"
-         versionCode = 229
+        versionName = "2.0.30"
+         versionCode = 230
 //        versionCode = 92
 
     }

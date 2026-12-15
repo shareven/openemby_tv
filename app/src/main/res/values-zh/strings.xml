@@ -48,6 +48,10 @@
     <string name="subtitle_earlier">提前</string>
     <string name="subtitle_later">延后</string>
     <string name="subtitle_position_hint">文本字幕均会移动到设定位置；图形字幕（PGS）保持原位</string>
+    <string name="hdr_subtitle_brightness">HDR 字幕亮度</string>
+    <string name="hdr_subtitle_brightness_hint">仅在 HDR 片源播放时生效；字幕刺眼就调低</string>
+    <string name="subtitle_dimmer">调暗</string>
+    <string name="subtitle_brighter">调亮</string>
     <!-- 在线字幕搜索 -->
     <string name="search_online_subtitles">搜索在线字幕</string>
     <string name="search_online_subtitles_hint">从 Emby 服务器或客户端在线搜索字幕，下载后立即应用</string>

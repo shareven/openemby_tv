@@ -3,12 +3,16 @@ package com.xxxx.emby_tv.ui
 import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -78,6 +82,7 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
 import com.xxxx.emby_tv.R
 import com.xxxx.emby_tv.Utils
+import com.xxxx.emby_tv.isHdrVideoTrackActive
 import com.xxxx.emby_tv.pickPreferredMediaSource
 import com.xxxx.emby_tv.data.repository.EmbyRepository
 import com.xxxx.emby_tv.data.model.BaseItemDto
@@ -216,6 +221,43 @@ private class SpeedPassthroughBlockingSink(
     }
 }
 
+/**
+ * HDR 播放时可整层压暗的字幕容器（SubtitleView 是 final 类，无法继承，故外包一层）。
+ *
+ * 电视在 HDR 模式下会把 SDR 的 UI 图层整体提亮，纯白字幕会被推到几百 nit 而刺眼，
+ * 且系统没有 API 能单独控制 UI 图层亮度。这里用颜色滤镜缩减字幕层 RGB（不影响透明度），
+ * 文本字幕、ASS 内嵌样式、PGS 图形字幕都能一起压暗；SDR 播放时不压暗。
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+private class HdrDimmableSubtitleView(context: Context) : FrameLayout(context) {
+    val subtitleView = SubtitleView(context)
+    private var dimFactor = 1f
+
+    init {
+        addView(
+            subtitleView,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+    }
+
+    /** @param factor 1.0 表示不压暗，越小越暗 */
+    fun setSubtitleDim(factor: Float) {
+        val newFactor = factor.coerceIn(0.1f, 1f)
+        if (newFactor == dimFactor) return
+        dimFactor = newFactor
+        if (newFactor >= 0.999f) {
+            setLayerType(LAYER_TYPE_NONE, null)
+            return
+        }
+        val paint = Paint().apply {
+            colorFilter = ColorMatrixColorFilter(
+                ColorMatrix().apply { setScale(newFactor, newFactor, newFactor, 1f) }
+            )
+        }
+        setLayerType(LAYER_TYPE_HARDWARE, paint)
+    }
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -316,6 +358,7 @@ fun PlayerScreen(
 
     // 字幕位置设置 - 从 PreferencesManager 加载保存的值
     var subtitleBottomPadding by remember(preferencesManager.subtitleBottomPadding) { mutableFloatStateOf(preferencesManager.subtitleBottomPadding) }
+    var hdrSubtitleBrightness by remember(preferencesManager.hdrSubtitleBrightness) { mutableFloatStateOf(preferencesManager.hdrSubtitleBrightness) }
 
     // 字幕时间偏移 - 仅当前播放会话生效
     var subtitleTimeOffsetMs by remember { mutableLongStateOf(0L) }
@@ -1934,43 +1977,49 @@ fun PlayerScreen(
 //                modifier = Modifier.fillMaxSize()
             )
 
-            // 1.5 Subtitle Layer - 接管字幕渲染，支持时间偏移
+            // 1.5 Subtitle Layer - 接管字幕渲染，支持时间偏移；HDR 时可整层压暗
             AndroidView(
                 factory = { ctx ->
-                    SubtitleView(ctx).apply {
-                        // 1. 允许应用字幕文件内置的样式（颜色、字体、定位等）
-                        setApplyEmbeddedStyles(true)
+                    HdrDimmableSubtitleView(ctx).apply {
+                        subtitleView.apply {
+                            // 1. 允许应用字幕文件内置的样式（颜色、字体、定位等）
+                            setApplyEmbeddedStyles(true)
 
-                        // 2. 允许应用字幕文件内置的字体大小
-                        setApplyEmbeddedFontSizes(true)
+                            // 2. 允许应用字幕文件内置的字体大小
+                            setApplyEmbeddedFontSizes(true)
 
-                        // 3. 关键：将渲染模式设为 BITMAP（位图模式）
-                        // 只有在这种模式下，复杂的 ASS/SSA 特效和 PGS 图形字幕才能精准还原
-                        // 默认的层次模式（VIEW_TYPE_TEXT）会丢失很多高级特效
-                        // VIEW_TYPE_CANVAS = 2
-                        setViewType(SubtitleView.VIEW_TYPE_CANVAS)
+                            // 3. 关键：将渲染模式设为 BITMAP（位图模式）
+                            // 只有在这种模式下，复杂的 ASS/SSA 特效和 PGS 图形字幕才能精准还原
+                            // 默认的层次模式（VIEW_TYPE_TEXT）会丢失很多高级特效
+                            // VIEW_TYPE_CANVAS = 2
+                            setViewType(SubtitleView.VIEW_TYPE_CANVAS)
 
-                        // 4. 强制设置透明背景，避免默认样式的黑色背景遮挡
-                        val transparentStyle = CaptionStyleCompat(
-                            android.graphics.Color.WHITE,
-                            android.graphics.Color.TRANSPARENT,
-                            android.graphics.Color.TRANSPARENT,
-                            CaptionStyleCompat.EDGE_TYPE_NONE,
-                            android.graphics.Color.WHITE,
-                            null
-                        )
-                        setStyle(transparentStyle)
+                            // 4. 强制设置透明背景，避免默认样式的黑色背景遮挡
+                            val transparentStyle = CaptionStyleCompat(
+                                android.graphics.Color.WHITE,
+                                android.graphics.Color.TRANSPARENT,
+                                android.graphics.Color.TRANSPARENT,
+                                CaptionStyleCompat.EDGE_TYPE_NONE,
+                                android.graphics.Color.WHITE,
+                                null
+                            )
+                            setStyle(transparentStyle)
+                        }
 
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
-                        overlaySubtitleView.value = this
+                        overlaySubtitleView.value = subtitleView
                     }
                 },
                 update = { view ->
-                    view.setBottomPaddingFraction(
+                    view.subtitleView.setBottomPaddingFraction(
                         subtitleBottomPadding * (1f - SUBTITLE_TOP_RESERVED_FRACTION)
+                    )
+                    // HDR 片源时按用户设定压暗字幕层（电视在 HDR 模式下会把字幕整体提亮）
+                    view.setSubtitleDim(
+                        if (isHdrVideoTrackActive(currentTracks)) hdrSubtitleBrightness else 1f
                     )
                 },
                 modifier = Modifier.fillMaxSize()
@@ -2219,6 +2268,11 @@ fun PlayerScreen(
                     onSubtitleBottomPaddingChange = {
                         subtitleBottomPadding = it
                         preferencesManager.subtitleBottomPadding = it
+                    },
+                    hdrSubtitleBrightness = hdrSubtitleBrightness,
+                    onHdrSubtitleBrightnessChange = {
+                        hdrSubtitleBrightness = it
+                        preferencesManager.hdrSubtitleBrightness = it
                     },
                     subtitleTimeOffsetMs = subtitleTimeOffsetMs,
                     onSubtitleTimeOffsetChange = { subtitleTimeOffsetMs = it },

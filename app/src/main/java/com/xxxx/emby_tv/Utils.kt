@@ -8,6 +8,10 @@ import com.xxxx.emby_tv.data.model.BaseItemDto
 import com.xxxx.emby_tv.data.model.MediaDto
 import com.xxxx.emby_tv.data.model.MediaSourceInfoDto
 import android.media.MediaCodecList
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Tracks
 
 object Utils {
     val gson = Gson()
@@ -234,6 +238,28 @@ fun isHdrClassSource(source: MediaSourceInfoDto): Boolean {
         nameSource.contains("HLG", ignoreCase = true)
     ) return true
     return false
+}
+
+/**
+ * 当前选中的视频轨是否为 HDR（杜比视界 / HDR10(ST2084) / HLG）。
+ * 用于 HDR 播放时压暗字幕层：电视在 HDR 模式下会把 SDR 的字幕图层整体提亮，纯白字幕会刺眼。
+ */
+fun isHdrVideoTrackActive(tracks: Tracks?): Boolean {
+    val groups = tracks?.groups ?: return false
+    return groups.any { group ->
+        if (group.type != C.TRACK_TYPE_VIDEO) return@any false
+        (0 until group.length).any { i ->
+            group.isTrackSelected(i) && isHdrVideoFormat(group.getTrackFormat(i))
+        }
+    }
+}
+
+private fun isHdrVideoFormat(format: Format): Boolean {
+    // 杜比视界：MP4 带 dvcC/dvvC 时 mime 为 video/dolby-vision，MKV 常只标 video/hevc，按 codecs 前缀兜底
+    if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) return true
+    if (format.codecs?.startsWith("dv", ignoreCase = true) == true) return true
+    val transfer = format.colorInfo?.colorTransfer ?: return false
+    return transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG
 }
 
 fun getSupportedDolbyVisionProfiles(): List<DvProfileInfo> {

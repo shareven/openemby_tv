@@ -116,6 +116,12 @@ class PreferencesManager(context: Context) {
         get() = prefs.getFloat(KEY_SUBTITLE_BOTTOM_PADDING, DEFAULT_SUBTITLE_BOTTOM_PADDING)
         set(value) = prefs.edit().putFloat(KEY_SUBTITLE_BOTTOM_PADDING, value).apply()
 
+    // HDR 片源播放时的字幕亮度（0.4~1.0）：电视在 HDR 模式下会把 SDR 的字幕图层整体提亮，
+    // 纯白字幕会刺眼，按此比例压暗字幕层；1.0 表示不压暗
+    var hdrSubtitleBrightness: Float
+        get() = prefs.getFloat(KEY_HDR_SUBTITLE_BRIGHTNESS, DEFAULT_HDR_SUBTITLE_BRIGHTNESS)
+        set(value) = prefs.edit().putFloat(KEY_HDR_SUBTITLE_BRIGHTNESS, value).apply()
+
     // === 在线字幕（客户端直连字幕站，不走 Emby 服务器） ===
 
     // 迅雷字幕源：无需 Key，默认启用
@@ -272,6 +278,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_DOUBLE_BACK_TO_EXIT = "double_back_to_exit"
         private const val KEY_PLAYBACK_SPEED = "playback_speed"
         private const val KEY_SUBTITLE_BOTTOM_PADDING = "subtitle_bottom_padding"
+        private const val KEY_HDR_SUBTITLE_BRIGHTNESS = "hdr_subtitle_brightness"
 
         private const val KEY_THUNDER_SUBTITLE_ENABLED = "thunder_subtitle_enabled"
         private const val KEY_OPENSUBTITLES_ENABLED = "opensubtitles_enabled"
@@ -305,6 +312,7 @@ class PreferencesManager(context: Context) {
         // 缓冲设置默认值
         const val DEFAULT_PLAYBACK_SPEED = 1.0f
         const val DEFAULT_SUBTITLE_BOTTOM_PADDING = 0.08f
+        const val DEFAULT_HDR_SUBTITLE_BRIGHTNESS = 0.7f
         const val DEFAULT_MIN_BUFFER_MS = 45_000
         const val DEFAULT_MAX_BUFFER_MS = 120_000
         const val DEFAULT_PLAYBACK_BUFFER_MS = 3_000

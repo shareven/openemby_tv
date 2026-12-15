@@ -110,6 +110,8 @@ fun PlayerMenu(
     onPlaybackSpeedChange: (Float) -> Unit = {},
     subtitleBottomPadding: Float = 0.08f,
     onSubtitleBottomPaddingChange: (Float) -> Unit = {},
+    hdrSubtitleBrightness: Float = 0.7f,
+    onHdrSubtitleBrightnessChange: (Float) -> Unit = {},
     subtitleTimeOffsetMs: Long = 0L,
     onSubtitleTimeOffsetChange: (Long) -> Unit = {},
     currentMediaSourceId: String? = null,
@@ -281,6 +283,8 @@ fun PlayerMenu(
                                 onSubtitleSelect,
                                 subtitleBottomPadding,
                                 onSubtitleBottomPaddingChange,
+                                hdrSubtitleBrightness,
+                                onHdrSubtitleBrightnessChange,
                                 subtitleTimeOffsetMs,
                                 onSubtitleTimeOffsetChange,
                                 mediaId = mediaInfo.id ?: "",
@@ -726,6 +730,86 @@ fun SubtitleOffsetRow(bottomPadding: Float, onBottomPaddingChange: (Float) -> Un
     }
 }
 
+/** HDR 片源播放时的字幕亮度：40%~100%，每次 5%，默认 70% */
+@Composable
+fun HdrSubtitleBrightnessRow(brightness: Float, onBrightnessChange: (Float) -> Unit) {
+    val steps = Math.round(brightness / HDR_SUBTITLE_BRIGHTNESS_STEP).coerceIn(
+        HDR_SUBTITLE_BRIGHTNESS_MIN_STEPS, HDR_SUBTITLE_BRIGHTNESS_MAX_STEPS
+    )
+    val isDefault = steps == HDR_SUBTITLE_BRIGHTNESS_DEFAULT_STEPS
+    val percentText = "${steps * 5}%"
+    val valueText = if (isDefault) {
+        "$percentText (${stringResource(R.string.subtitle_position_default)})"
+    } else {
+        percentText
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.hdr_subtitle_brightness),
+                style = TvMaterialTheme.typography.titleMedium,
+                color = Color.White,
+                fontWeight = FontWeight.Bold
+            )
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OffsetButton(
+                    text = stringResource(R.string.subtitle_dimmer),
+                    enabled = steps > HDR_SUBTITLE_BRIGHTNESS_MIN_STEPS
+                ) {
+                    onBrightnessChange((steps - 1) * HDR_SUBTITLE_BRIGHTNESS_STEP)
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Text(
+                    text = valueText,
+                    style = TvMaterialTheme.typography.bodyLarge,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(110.dp)
+                )
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                OffsetButton(
+                    text = stringResource(R.string.subtitle_brighter),
+                    enabled = steps < HDR_SUBTITLE_BRIGHTNESS_MAX_STEPS
+                ) {
+                    onBrightnessChange((steps + 1) * HDR_SUBTITLE_BRIGHTNESS_STEP)
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                OffsetButton(
+                    text = stringResource(R.string.reset_default),
+                    enabled = !isDefault
+                ) {
+                    onBrightnessChange(HDR_SUBTITLE_BRIGHTNESS_DEFAULT)
+                }
+            }
+        }
+
+        Text(
+            text = stringResource(R.string.hdr_subtitle_brightness_hint),
+            style = TvMaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.5f),
+            modifier = Modifier.padding(top = 4.dp)
+        )
+    }
+}
+
+private const val HDR_SUBTITLE_BRIGHTNESS_STEP = 0.05f
+private const val HDR_SUBTITLE_BRIGHTNESS_MIN_STEPS = 8   // 40%
+private const val HDR_SUBTITLE_BRIGHTNESS_MAX_STEPS = 20  // 100%
+private const val HDR_SUBTITLE_BRIGHTNESS_DEFAULT_STEPS = 14 // 70%
+private const val HDR_SUBTITLE_BRIGHTNESS_DEFAULT = 0.7f
+
 @Composable
 private fun OffsetButton(
     text: String,
@@ -762,6 +846,8 @@ fun SubtitlesTab(
     onSelect: (Int) -> Unit,
     bottomPadding: Float,
     onBottomPaddingChange: (Float) -> Unit,
+    hdrBrightness: Float,
+    onHdrBrightnessChange: (Float) -> Unit,
     timeOffsetMs: Long,
     onTimeOffsetChange: (Long) -> Unit,
     mediaId: String,
@@ -815,6 +901,8 @@ fun SubtitlesTab(
             onSelect = onSelect,
             bottomPadding = bottomPadding,
             onBottomPaddingChange = onBottomPaddingChange,
+            hdrBrightness = hdrBrightness,
+            onHdrBrightnessChange = onHdrBrightnessChange,
             timeOffsetMs = timeOffsetMs,
             onTimeOffsetChange = onTimeOffsetChange,
             entryFocusRequester = entryFocusRequester,
@@ -840,6 +928,8 @@ private fun SubtitleTrackList(
     onSelect: (Int) -> Unit,
     bottomPadding: Float,
     onBottomPaddingChange: (Float) -> Unit,
+    hdrBrightness: Float,
+    onHdrBrightnessChange: (Float) -> Unit,
     timeOffsetMs: Long,
     onTimeOffsetChange: (Long) -> Unit,
     entryFocusRequester: FocusRequester,
@@ -859,6 +949,12 @@ private fun SubtitleTrackList(
         }
         item {
             SubtitleOffsetRow(bottomPadding, onBottomPaddingChange)
+        }
+        item {
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+        item {
+            HdrSubtitleBrightnessRow(hdrBrightness, onHdrBrightnessChange)
         }
         item {
             Spacer(modifier = Modifier.height(16.dp))
