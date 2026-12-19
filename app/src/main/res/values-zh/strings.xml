@@ -308,7 +308,6 @@
     <string name="proxy_port">代理端口</string>
     <string name="proxy_username">用户名</string>
     <string name="proxy_password">密码</string>
-    <string name="proxy_extra_hosts">额外走代理的域名</string>
     <string name="proxy_optional">可选</string>
     <string name="proxy_only_emby">仅代理Emby服务</string>
     <string name="proxy_indicator">代理</string>

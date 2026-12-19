@@ -308,7 +308,6 @@
     <string name="proxy_port">Proxy Port</string>
     <string name="proxy_username">Username</string>
     <string name="proxy_password">Password</string>
-    <string name="proxy_extra_hosts">Extra domains via proxy</string>
     <string name="proxy_optional">optional</string>
     <string name="proxy_only_emby">Proxy for Emby service only</string>
     <string name="proxy_indicator">PROXY</string>

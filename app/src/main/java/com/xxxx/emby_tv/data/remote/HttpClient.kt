@@ -54,14 +54,6 @@ object HttpClient {
 
     private fun loadClientConfig(context: Context): ClientConfig {
         val prefs = PreferencesManager(context)
-        // DSH-FIX: 读取额外代理域名（逗号/空格分隔），也兼容旧键 streamProxyHost
-        val extraHosts = (listOf(
-            prefs.getString("extraProxyHost", "") ?: "",
-            prefs.getString("streamProxyHost", "") ?: ""
-        ).flatMap { it.split(',', ' ', ';') })
-            .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() }
-            .distinct()
         return if (prefs.proxyEnabled && prefs.proxyHost.isNotEmpty()) {
             ClientConfig(
                 enabled = true,
@@ -70,8 +62,7 @@ object HttpClient {
                 port = prefs.proxyPort,
                 username = prefs.proxyUsername,
                 password = prefs.proxyPassword,
-                trustAllCertificates = prefs.trustAllCertificates,
-                extraProxyHosts = extraHosts
+                trustAllCertificates = prefs.trustAllCertificates
             )
         } else {
             ClientConfig(trustAllCertificates = prefs.trustAllCertificates)
@@ -98,9 +89,6 @@ object HttpClient {
             }
 
             val embyHost = extractEmbyHost(context)
-            // DSH-FIX: 卖家/中转 Emby 播放入口常 302 跳到别的域名（如 cflocal.xxlb.net）供流，
-            // 原来只对 Emby 主域名走代理，跳转后直连就废了。这里把实际播放流域名也纳入代理范围。
-            val extraProxyHosts = config.extraProxyHosts
 
             builder.proxySelector(object : ProxySelector() {
                 override fun select(uri: URI): List<Proxy> {
@@ -109,10 +97,10 @@ object HttpClient {
                         if (host == "127.0.0.1" || host == "localhost" || host == "::1") {
                             return listOf(Proxy.NO_PROXY)
                         }
-                        val h = host.lowercase()
-                        val matched = (embyHost.isNotEmpty() && h.equals(embyHost.lowercase()))
-                            || extraProxyHosts.any { it == h || h.endsWith(".$it") }
-                        if (matched) listOf(proxy) else listOf(Proxy.NO_PROXY)
+                        if (embyHost.isNotEmpty() && host.equals(embyHost, ignoreCase = true)) {
+                            return listOf(proxy)
+                        }
+                        listOf(Proxy.NO_PROXY)
                     } catch (e: Exception) {
                         Log.e(TAG, "ProxySelector.select error", e)
                         listOf(Proxy.NO_PROXY)
@@ -123,11 +111,6 @@ object HttpClient {
                     Log.e(TAG, "Proxy connectFailed: $uri", ioe)
                 }
             })
-
-            // DSH-FIX: 播放流 302 跳转后，OkHttp 会把 POST 降级为 GET 并可能丢掉自定义头；
-            // 跟随重定向是必须的，但代理链要跟着跳转目标走，所以这里确保 followRedirects 开启。
-            builder.followRedirects(true)
-                .followSslRedirects(true)
 
             if (config.username.isNotEmpty()) {
                 val credential = Credentials.basic(config.username, config.password)
@@ -192,8 +175,6 @@ object HttpClient {
         val port: Int = 1080,
         val username: String = "",
         val password: String = "",
-        val trustAllCertificates: Boolean = false,
-        // DSH-FIX: 额外走代理的域名（播放流 302 跳转后的中转域名等）
-        val extraProxyHosts: List<String> = emptyList()
+        val trustAllCertificates: Boolean = false
     )
 }
