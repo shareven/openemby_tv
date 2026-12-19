@@ -386,5 +386,6 @@
     <string name="source_pref_dv_first">Dolby Vision first</string>
     <string name="source_pref_hdr_first">HDR first</string>
     <string name="source_pref_smooth">Smooth first (lower bitrate)</string>
+    <string name="source_pref_quality_first">Quality first (highest resolution/bitrate)</string>
     <string name="source_pref_default">Default order</string>
 </resources>

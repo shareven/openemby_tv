@@ -386,5 +386,6 @@
     <string name="source_pref_dv_first">杜比视界优先</string>
     <string name="source_pref_hdr_first">HDR 优先</string>
     <string name="source_pref_smooth">流畅优先（低码率）</string>
+    <string name="source_pref_quality_first">清晰度优先（最高分辨率/码率）</string>
     <string name="source_pref_default">默认排序</string>
 </resources>

@@ -250,6 +250,15 @@ fun PlaybackSettingsScreen(
                     }
                     item {
                         SettingOptionRow(
+                            title = stringResource(R.string.source_pref_quality_first),
+                            isSelected = sourcePref == 4
+                        ) {
+                            sourcePref = 4
+                            prefs.sourcePreference = 4
+                        }
+                    }
+                    item {
+                        SettingOptionRow(
                             title = stringResource(R.string.source_pref_default),
                             isSelected = sourcePref == 3
                         ) {

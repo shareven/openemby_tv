@@ -5,6 +5,10 @@
     <!-- 网络权限 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- DSH-FIX: 播放期间持 PARTIAL_WAKE_LOCK，避免小米电视屏保/息屏打断播放 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     
     <!-- 允许HTTP流量 -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />

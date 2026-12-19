@@ -74,6 +74,10 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.BandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
@@ -132,6 +136,94 @@ private const val SUBTITLE_TOP_RESERVED_FRACTION = 0.12f
 private var audioSafeModeChannels = -1
 private const val AUDIO_RECOVERY_TAG = "AudioRecovery"
 private const val SPEED_TUNNEL_TAG = "SpeedTunnel"
+
+// DSH-FIX: 媒体流请求专用 User-Agent 候选表（按顺序使用）。
+// 部分第三方 Emby 中转服务端会把 "shareven/openemby_tv" 这个 UA 直接拉黑，
+// 表现是第一跳 /emby/videos/... 正常 302，第二跳拿到 403 Forbidden（约 513 字节）。
+// 实测换成通用 UA 后同一签名链接返回 200/206。
+// 这里默认就用通用 UA；若上游按 403/404 拒绝，会自动切到下一个候选重建播放器重试。
+private val STREAM_USER_AGENTS = listOf(
+    "okhttp/5.0.0-alpha.14",
+    "okhttp/4.12.0",
+    "ExoPlayerLib/2.18.7",
+)
+
+/**
+ * DSH-FIX: 联发科（MTK）硬解对齐修复。
+ *
+ * 现象：小米电视（MTK C2MtkVdecTv）播放 3840x1636 这类"高度不是 16 的倍数"的 HEVC 片源时
+ * 闪退 / 报"播放失败"，logcat 持续输出：
+ *   E C2MtkVdecTv_C2MIX: newBuffer_l [level_1.no_bm.graphic.bq] fetch block err status:22
+ *   mContinueFailCnt: 15360
+ *
+ * 原因：该解码器 dumpsys media.player 声明 block-size = "16x16"，即输出缓冲区按 16x16 块分配。
+ * 1636 = 16*102 + 4，尾部 4 行凑不满一个块，graphic.bq 分配失败并无限重试 → 最终播放失败。
+ * 16 对齐的 1080p / 2160p 片源不受影响，所以"有的能播有的不能播"。
+ *
+ * 修法：在把 Format 交给解码器之前，把宽高向上对齐到 16 的倍数（1636 → 1648），
+ * 解码器就能正常分配缓冲；PlayerView 按原始画面比例裁切显示，观感无差异。
+ */
+fun alignFormat16(format: androidx.media3.common.Format): androidx.media3.common.Format {
+    val w = if (format.width > 0) (format.width + 15) / 16 * 16 else format.width
+    val h = if (format.height > 0) (format.height + 15) / 16 * 16 else format.height
+    if (w == format.width && h == format.height) return format
+    Log.i(
+        "DSH_ALIGN",
+        "视频尺寸对齐 16: ${format.width}x${format.height} -> ${w}x$h (codec=${format.sampleMimeType})"
+    )
+    val maxW = if (format.maxInputSize > 0) format.maxInputSize else w * h * 4
+    return format.buildUpon()
+        .setWidth(w)
+        .setHeight(h)
+        .setMaxInputSize(maxW)
+        .build()
+}
+
+/**
+ * DSH-FIX: 自定义视频渲染器，落地上面的 16 对齐。
+ */
+@UnstableApi
+fun createAlignedVideoRenderer(
+    context: Context,
+    mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+    eventHandler: Handler,
+    eventListener: VideoRendererEventListener,
+    allowedVideoJoiningTimeMs: Long = 5000L
+): MediaCodecVideoRenderer {
+    return object : MediaCodecVideoRenderer(
+        context,
+        mediaCodecSelector,
+        allowedVideoJoiningTimeMs,
+        /* enableDecoderFallback= */ true,
+        eventHandler,
+        eventListener,
+        /* maxDroppedFramesToNotify= */ 0
+    ) {
+        /**
+         * 关键点：KEY_WIDTH / KEY_HEIGHT 就是在 getMediaFormat 里写到解码器上的。
+         * 在这里把交给解码器的宽高改成 16 对齐值（1636 → 1648），
+         * MTK C2MtkVdecTv 的 graphic.bq 就能按整块分配输出缓冲。
+         */
+        override fun getMediaFormat(
+            format: androidx.media3.common.Format,
+            codecMimeType: String,
+            codecMaxValues: CodecMaxValues,
+            codecOperatingRate: Float,
+            deviceNeedsNoPostProcessWorkaround: Boolean,
+            tunnelingAudioSessionId: Int
+        ): android.media.MediaFormat {
+            val aligned = alignFormat16(format)
+            return super.getMediaFormat(
+                aligned,
+                codecMimeType,
+                codecMaxValues,
+                codecOperatingRate,
+                deviceNeedsNoPostProcessWorkaround,
+                tunnelingAudioSessionId
+            )
+        }
+    }
+}
 
 /**
  * 手写声道混合矩阵。不使用 ChannelMixingMatrix.create()：
@@ -317,6 +409,8 @@ fun PlayerScreen(
 
     // 用于跟踪是否已经尝试过转码回退
     var hasTriedTranscodeFallback by remember { mutableStateOf(false) }
+    // DSH-FIX: 媒体流 UA 被上游拒绝(403/404)时，换用备用 UA 重建播放器的次数
+    var streamUaRetryCount by remember { mutableStateOf(0) }
     var currentTracks by remember { mutableStateOf<Tracks?>(null) }
 
     // 因 MKV zlib 压缩等原因改由 Emby 服务器提取外挂 SRT 的字幕索引集合
@@ -494,6 +588,44 @@ fun PlayerScreen(
                     )
                 }
             }
+            // DSH-FIX: 用自定义视频渲染器，对非 16 对齐的分辨率（如 3840x1636）做尺寸对齐，
+            // 规避 MTK C2MtkVdecTv 的 graphic.bq fetch block err status:22 崩溃。
+            override fun buildVideoRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                eventHandler: Handler,
+                eventListener: VideoRendererEventListener,
+                allowedVideoJoiningTimeMs: Long,
+                out: ArrayList<Renderer>
+            ) {
+                out.add(
+                    createAlignedVideoRenderer(
+                        context,
+                        mediaCodecSelector,
+                        eventHandler,
+                        eventListener,
+                        allowedVideoJoiningTimeMs
+                    )
+                )
+                // 扩展（FFmpeg）视频渲染器照旧追加，模式沿用父类传入值
+                if (extensionRendererMode != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF) {
+                    try {
+                        val ffmpegClass =
+                            Class.forName("androidx.media3.decoder.ffmpeg.FfmpegVideoRenderer")
+                        val ctor = ffmpegClass.getConstructor(
+                            Long::class.javaPrimitiveType
+                        )
+                        @Suppress("UNCHECKED_CAST")
+                        val ffmpeg = ctor.newInstance(5000L) as Renderer
+                        out.add(ffmpeg)
+                        Log.i("DSH_ALIGN", "已追加 FfmpegVideoRenderer 作为回落渲染器")
+                    } catch (e: Throwable) {
+                        Log.w("DSH_ALIGN", "FfmpegVideoRenderer 不可用，仅使用硬解", e)
+                    }
+                }
+            }
         }.apply {
             // 1. 核心：增加解码器自动降级判断
             setMediaCodecSelector { mimeType, requiresSecure, requiresTunneling ->
@@ -529,7 +661,17 @@ fun PlayerScreen(
                     }
                     combined
                 } else {
-                    dvDecoders
+                    // DSH-FIX: 非杜比视界片源直接按真实 mimeType 取解码器列表。
+                    // 原实现落到 dvDecoders（即上面按 mimeType 查到的结果），逻辑上虽等价，
+                    // 但这里显式重查一次并在为空时兜底，避免个别电视上报的解码器列表为空导致
+                    // 硬解无法启用、进而出现黑屏/闪退。
+                    val normalDecoders =
+                        MediaCodecUtil.getDecoderInfos(mimeType, requiresSecure, requiresTunneling)
+                    if (normalDecoders.isNotEmpty()) {
+                        normalDecoders
+                    } else {
+                        dvDecoders
+                    }
                 }
             }
 
@@ -544,7 +686,7 @@ fun PlayerScreen(
         }
     }
 
-    // 同步检查并修复约束条件 - 在 loadControl 创建之前执行
+// 同步检查并修复约束条件 - 在 loadControl 创建之前执行
     if (maxBufferMs < minBufferMs || minBufferMs < rebufferMs || rebufferMs < playbackBufferMs) {
         val defaults = preferencesManager.getBufferDefaults()
         minBufferMs = defaults.minBufferMs
@@ -590,8 +732,10 @@ fun PlayerScreen(
 // 创建支持 OkHttp 的工厂
     // 外层必须包 DefaultDataSource：本地字幕外挂是 file:// Uri，
     // OkHttpDataSource 只支持 http(s)，直连会导致外挂轨加载失败（字幕不显示）
+    // DSH-FIX: 部分中转服务端会把 EmbyApi.CLIENT 这个 User-Agent 拉黑（返回 403）。
+    // 视频流请求改用通用 UA（被拒时自动切下一个候选），其余 X-Emby-* 头保持不变。
     val okHttpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
-        .setUserAgent(EmbyApi.CLIENT + "/" + CLIENT_VERSION)
+        .setUserAgent(STREAM_USER_AGENTS[streamUaRetryCount.coerceIn(0, STREAM_USER_AGENTS.lastIndex)])
         .setDefaultRequestProperties(
             mapOf(
                 "X-Emby-Client" to EmbyApi.CLIENT,
@@ -833,6 +977,42 @@ fun PlayerScreen(
         }
     }
 
+    // DSH-FIX: 小米/MIUI 电视的屏保不认 keepScreenOn，它看的是系统有没有"正在播放的媒体会话"。
+    // 这里挂一个 MediaSession 把播放态上报给系统，屏保就不会再被拉起来；
+    // 同时持一个 PARTIAL_WAKE_LOCK 兜底，防止息屏定时器在我们调用的间隙生效。
+    DisposableEffect(player) {
+        val ctx = context.applicationContext
+        val powerManager = ctx.getSystemService(android.content.Context.POWER_SERVICE)
+            as? android.os.PowerManager
+        val wakeLock = powerManager?.newWakeLock(
+            android.os.PowerManager.PARTIAL_WAKE_LOCK,
+            "EmbyTV:Playback"
+        )?.apply {
+            setReferenceCounted(false)
+            try {
+                acquire(12 * 60 * 60 * 1000L)
+            } catch (_: Exception) {
+            }
+        }
+        var session: androidx.media3.session.MediaSession? = null
+        try {
+            session = androidx.media3.session.MediaSession.Builder(ctx, player).build()
+            Log.i("DSH_SESSION", "MediaSession 已建立，播放态会上报系统")
+        } catch (e: Exception) {
+            Log.w("DSH_SESSION", "MediaSession 建立失败", e)
+        }
+        onDispose {
+            try {
+                wakeLock?.let { if (it.isHeld) it.release() }
+            } catch (_: Exception) {
+            }
+            try {
+                session?.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     // 应用倍速（player 重建后也需重新应用）
     // 电视端倍速失效的两条根因（media3 中 Sonic 软件变速仅对「非隧道 + PCM」生效）：
     // 1. 隧道模式：shouldApplyAudioProcessorPlaybackParameters 返回 false，倍速被重置 1.0
@@ -1005,8 +1185,16 @@ fun PlayerScreen(
                 // 获取转码URL - 优先使用直链
                 val path = source?.directStreamUrl ?: source?.transcodingUrl
 
-                if (path != null) {
-                    val newVideoUrl = "${serverUrl}/emby$path"
+                // DSH-FIX: 卖家反代不给 directStreamUrl/transcodingUrl 时，用裸流地址兜底
+                val fallbackUrl = if (path == null) {
+                    val msId = source?.id.orEmpty()
+                    "${serverUrl}/Videos/${mediaId}/stream?Static=true" +
+                        "&MediaSourceId=$msId&DeviceId=${repository.deviceId}&api_key=$apiKey"
+                } else null
+
+                if (path != null || fallbackUrl != null) {
+                    val newVideoUrl = fallbackUrl ?: "${serverUrl}/emby$path"
+                    Log.i("DSH_URL", "转码回退 newVideoUrl=$newVideoUrl")
 
                     // 切换到主线程更新UI
                     withContext(Dispatchers.Main) {
@@ -1319,6 +1507,18 @@ fun PlayerScreen(
 
 
             videoUrl = if (path != null) "${serverUrl}/emby$path" else null
+            // DSH-FIX: PlaybackInfo 未返回 directStreamUrl/transcodingUrl 时，按 RainPlayer 的实测格式
+            // 拼接裸路径 /Videos/{id}/stream?Static=true&MediaSourceId=..&DeviceId=..&api_key=..
+            // （卖家反代只给 /emby 前缀放 API，媒体流必须在根路径，否则 404）
+            if (videoUrl == null) {
+                val fallbackId = mediaId.ifBlank { source?.itemId.orEmpty() }
+                if (fallbackId.isNotBlank()) {
+                    val msId = source?.id.orEmpty()
+                    videoUrl = "${serverUrl}/Videos/$fallbackId/stream?Static=true" +
+                        "&MediaSourceId=$msId&DeviceId=${repository.deviceId}&api_key=$apiKey"
+                }
+            }
+            Log.i("DSH_URL", "videoUrl=$videoUrl")
             hasReportedPlaying = false
         } catch (e: Throwable) {
             Log.e("PlayerScreen", "加载播放信息失败", e)
@@ -1802,6 +2002,21 @@ fun PlayerScreen(
                             android.widget.Toast.LENGTH_LONG
                         ).show()
                     }
+                    return
+                }
+                // DSH-FIX: 媒体流被上游按 UA 拒绝（403/404）→ 换备用 UA 重建播放器重试。
+                // 典型场景：第三方 Emby 中转服务端把 "shareven/openemby_tv" 这个 User-Agent
+                // 列入黑名单，第一跳 /emby/videos/... 正常 302，第二跳的签名直链直接 403。
+                if ((httpStatusCode == 403 || httpStatusCode == 404) &&
+                    streamUaRetryCount < STREAM_USER_AGENTS.size - 1
+                ) {
+                    streamUaRetryCount++
+                    Log.w(
+                        "PlayerScreen",
+                        "媒体流返回 $httpStatusCode，切换备用 User-Agent " +
+                            "-> ${STREAM_USER_AGENTS[streamUaRetryCount]} 后重试"
+                    )
+                    playbackTrigger++
                     return
                 }
                 // 音频输出类错误 → 交给音频自动恢复（安全模式重建/无声降级），不消耗一次性的转码回退
@@ -2326,4 +2541,3 @@ fun PlayerScreen(
         }
     } // 最外层纯黑背景 Box 闭合
 }
-
