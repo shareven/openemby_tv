@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -136,9 +134,11 @@ fun PlaybackSettingsScreen(
     // 缓冲设置：当前聚焦的行，用于在底部显示其说明
     var focusedBufferIndex by remember { mutableIntStateOf(0) }
 
-    // 从左栏进入右栏：优先聚焦右栏第一行；首行不可用（未组合，如标记片头区块）时退回默认焦点搜索
+    // 从左栏进入右栏：优先聚焦右栏第一行；标记片头区块首行不可预知，走默认焦点搜索。
+    // 注意：未绑定的 FocusRequester 调 requestFocus() 不会抛异常，不能用 runCatching 判断是否生效
     fun enterRightPane() {
-        val requested = runCatching { rightFirstFocus.requestFocus() }.isSuccess
+        val useFirstRow = selectedSection != PlaybackSection.IntroMarker
+        val requested = useFirstRow && runCatching { rightFirstFocus.requestFocus() }.isSuccess
         if (!requested) focusManager.moveFocus(FocusDirection.Right)
     }
 
@@ -285,202 +285,203 @@ fun PlaybackSettingsScreen(
             },
         contentAlignment = Alignment.Center
     ) {
-        // 主卡片容器（同账号页）
-        Surface(
+        // 与设置主页保持一致：无外层卡片，标题居中，内容区左右两栏
+        Column(
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .fillMaxHeight(0.96f)
-                .widthIn(max = 1180.dp)
-                .heightIn(max = 720.dp),
-            shape = RoundedCornerShape(24.dp),
-            colors = androidx.tv.material3.SurfaceDefaults.colors(
-                containerColor = Color(0xFF161616).copy(alpha = 0.6f)
-            )
+                .fillMaxSize()
+                .padding(horizontal = 48.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 14.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.playback_settings),
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                )
+            Text(
+                text = stringResource(R.string.playback_settings),
+                style = MaterialTheme.typography.headlineMedium,
+                color = Color.White,
+                fontWeight = FontWeight.Bold
+            )
 
-                Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-                Row(modifier = Modifier.weight(1f)) {
-                    // ===== 左栏：分类列表 =====
-                    LazyColumn(
-                        modifier = Modifier
-                            .width(268.dp)
-                            .fillMaxHeight()
-                            .onKeyEvent { event ->
-                                if (event.key == Key.DirectionRight && event.type == KeyEventType.KeyDown) {
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                // ===== 左栏：分类列表 =====
+                LazyColumn(
+                    modifier = Modifier
+                        .width(280.dp)
+                        .fillMaxHeight()
+                        .onKeyEvent { event ->
+                            if (event.key == Key.DirectionRight && event.type == KeyEventType.KeyDown) {
+                                // 标记片头区块不拦截，交给系统默认焦点搜索进入右栏
+                                if (selectedSection == PlaybackSection.IntroMarker) false
+                                else {
                                     enterRightPane()
                                     true
-                                } else false
-                            },
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        itemsIndexed(sections, key = { _, entry -> entry.section }) { index, entry ->
-                            val isSelected = entry.section == selectedSection
-                            SectionItem(
-                                title = entry.title,
-                                summary = entry.summary,
-                                isSelected = isSelected,
-                                modifier = Modifier
-                                    .onFocusChanged { state ->
-                                        if (state.isFocused) selectedSection = entry.section
-                                    }
-                                    .focusRequester(sectionFocusRequesters[index]),
-                                onClick = {
-                                    selectedSection = entry.section
-                                    enterRightPane()
                                 }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(20.dp))
-
-                    // ===== 右栏：所选分类的选项 =====
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    ) {
-                        Text(
-                            text = sections[selectedSection.ordinal].title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.secondary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            modifier = Modifier.padding(bottom = 8.dp)
+                            } else false
+                        },
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    itemsIndexed(sections, key = { _, entry -> entry.section }) { index, entry ->
+                        val isSelected = entry.section == selectedSection
+                        SectionItem(
+                            title = entry.title,
+                            summary = entry.summary,
+                            isSelected = isSelected,
+                            modifier = Modifier
+                                .onFocusChanged { state ->
+                                    if (state.isFocused) selectedSection = entry.section
+                                }
+                                .focusRequester(sectionFocusRequesters[index]),
+                            onClick = {
+                                selectedSection = entry.section
+                                enterRightPane()
+                            }
                         )
+                    }
+                }
 
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 2.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            when (selectedSection) {
-                                PlaybackSection.ExternalPlayer -> optionRows(externalModeOptions, rightFirstFocus) {
-                                    externalMode = it
-                                    prefs.externalPlayerMode = it
-                                }
+                Spacer(modifier = Modifier.width(20.dp))
 
-                                PlaybackSection.DefaultPlayer -> {
-                                    item {
-                                        SettingOptionRow(
-                                            title = systemPlayerLabel,
-                                            isSelected = preferredPlayerPkg.isEmpty(),
-                                            modifier = Modifier.focusRequester(rightFirstFocus)
-                                        ) {
-                                            preferredPlayerPkg = ""
-                                            prefs.preferredExternalPlayerPackage = ""
-                                        }
-                                    }
-                                    items(players, key = { it.packageName ?: it.label }) { player ->
-                                        SettingOptionRow(
-                                            title = player.label,
-                                            isSelected = preferredPlayerPkg == player.packageName
-                                        ) {
-                                            preferredPlayerPkg = player.packageName ?: ""
-                                            prefs.preferredExternalPlayerPackage = preferredPlayerPkg
-                                        }
-                                    }
-                                }
+                // ===== 右栏：所选分类的选项 =====
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .onKeyEvent { event ->
+                            // 左键或返回键：回到左栏当前分类（缓冲设置的左右键用于调节值，返回键作为"上一级"）
+                            if (event.type == KeyEventType.KeyDown &&
+                                (event.key == Key.DirectionLeft || event.key == Key.Back)
+                            ) {
+                                runCatching { sectionFocusRequesters[selectedSection.ordinal].requestFocus() }
+                                true
+                            } else false
+                        }
+                ) {
+                    Text(
+                        text = sections[selectedSection.ordinal].title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
 
-                                PlaybackSection.SourcePref -> optionRows(sourcePrefOptions, rightFirstFocus) {
-                                    sourcePref = it
-                                    prefs.sourcePreference = it
-                                }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        when (selectedSection) {
+                            PlaybackSection.ExternalPlayer -> optionRows(externalModeOptions, rightFirstFocus) {
+                                externalMode = it
+                                prefs.externalPlayerMode = it
+                            }
 
-                                PlaybackSection.VideoAlign -> optionRows(videoAlignOptions, rightFirstFocus) {
-                                    videoAlignment = it
-                                    prefs.videoAlignment = it
-                                }
-
-                                PlaybackSection.SkipIntro -> optionRows(skipIntroOptions, rightFirstFocus) {
-                                    autoSkipIntro = it == 1
-                                    prefs.autoSkipIntro = autoSkipIntro
-                                }
-
-                                PlaybackSection.SubtitleLang -> optionGrid(subtitleOptions, rightFirstFocus) { index ->
-                                    defaultSubLang = subtitleCodes[index]
-                                    prefs.defaultSubtitleLanguage = defaultSubLang
-                                }
-
-                                PlaybackSection.IntroMarker -> {
-                                    if (markerStatus == MarkerLoadStatus.Loaded) {
-                                        item {
-                                            IntroMarkerSection(
-                                                libraries = markerLibraries,
-                                                onUpdateLibrary = { itemId, update ->
-                                                    markerLibraries = markerLibraries.map {
-                                                        if (it.itemId == itemId) update(it) else it
-                                                    }
-                                                },
-                                                showDescription = true,
-                                                rowSpacing = 8.dp,
-                                                optionRow = { label, selected, onClick ->
-                                                    SettingOptionRow(
-                                                        title = label,
-                                                        isSelected = selected,
-                                                        onClick = onClick
-                                                    )
-                                                }
-                                            )
-                                        }
-                                    } else {
-                                        item { MarkerDescText(markerStatusText) }
+                            PlaybackSection.DefaultPlayer -> {
+                                item {
+                                    SettingOptionRow(
+                                        title = systemPlayerLabel,
+                                        isSelected = preferredPlayerPkg.isEmpty(),
+                                        modifier = Modifier.focusRequester(rightFirstFocus)
+                                    ) {
+                                        preferredPlayerPkg = ""
+                                        prefs.preferredExternalPlayerPackage = ""
                                     }
                                 }
-
-                                PlaybackSection.Buffer -> {
-                                    itemsIndexed(bufferRows) { index, row ->
-                                        BufferSettingRow(
-                                            nameResId = row.nameResId,
-                                            descResId = row.descResId,
-                                            recommendResId = row.recommendResId,
-                                            options = row.options,
-                                            currentValue = row.value,
-                                            onValueChange = row.onChange,
-                                            formatResId = row.formatResId,
-                                            showDescription = false,
-                                            chipFocusRequester = if (index == 0) rightFirstFocus else null,
-                                            modifier = Modifier.onFocusChanged { state ->
-                                                if (state.hasFocus) focusedBufferIndex = index
-                                            }
-                                        )
-                                    }
-                                    item {
-                                        // 重置默认（账号页按钮样式：聚焦白底黑字）
-                                        ResetBufferButton(
-                                            onClick = {
-                                                val defaults = prefs.getBufferDefaults()
-                                                minBufferMs = defaults.minBufferMs
-                                                maxBufferMs = defaults.maxBufferMs
-                                                playbackBufferMs = defaults.playbackBufferMs
-                                                rebufferMs = defaults.rebufferMs
-                                                bufferSizeBytes = defaults.bufferSizeBytes
-                                                prefs.resetBufferDefaults()
-                                            }
-                                        )
+                                items(players, key = { it.packageName ?: it.label }) { player ->
+                                    SettingOptionRow(
+                                        title = player.label,
+                                        isSelected = preferredPlayerPkg == player.packageName
+                                    ) {
+                                        preferredPlayerPkg = player.packageName ?: ""
+                                        prefs.preferredExternalPlayerPackage = preferredPlayerPkg
                                     }
                                 }
                             }
-                        }
 
-                        // 缓冲设置：底部显示当前聚焦项的说明与推荐值
-                        if (selectedSection == PlaybackSection.Buffer) {
-                            val focused = bufferRows[focusedBufferIndex.coerceIn(bufferRows.indices)]
-                            BufferHelpText(descResId = focused.descResId, recommendResId = focused.recommendResId)
+                            PlaybackSection.SourcePref -> optionRows(sourcePrefOptions, rightFirstFocus) {
+                                sourcePref = it
+                                prefs.sourcePreference = it
+                            }
+
+                            PlaybackSection.VideoAlign -> optionRows(videoAlignOptions, rightFirstFocus) {
+                                videoAlignment = it
+                                prefs.videoAlignment = it
+                            }
+
+                            PlaybackSection.SkipIntro -> optionRows(skipIntroOptions, rightFirstFocus) {
+                                autoSkipIntro = it == 1
+                                prefs.autoSkipIntro = autoSkipIntro
+                            }
+
+                            PlaybackSection.SubtitleLang -> optionGrid(subtitleOptions, rightFirstFocus) { index ->
+                                defaultSubLang = subtitleCodes[index]
+                                prefs.defaultSubtitleLanguage = defaultSubLang
+                            }
+
+                            PlaybackSection.IntroMarker -> {
+                                if (markerStatus == MarkerLoadStatus.Loaded) {
+                                    item {
+                                        IntroMarkerSection(
+                                            libraries = markerLibraries,
+                                            onUpdateLibrary = { itemId, update ->
+                                                markerLibraries = markerLibraries.map {
+                                                    if (it.itemId == itemId) update(it) else it
+                                                }
+                                            },
+                                            showDescription = true,
+                                            rowSpacing = 8.dp,
+                                            optionRow = { label, selected, onClick ->
+                                                SettingOptionRow(
+                                                    title = label,
+                                                    isSelected = selected,
+                                                    onClick = onClick
+                                                )
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    item { MarkerDescText(markerStatusText) }
+                                }
+                            }
+
+                            PlaybackSection.Buffer -> {
+                                itemsIndexed(bufferRows) { index, row ->
+                                    BufferSettingRow(
+                                        nameResId = row.nameResId,
+                                        descResId = row.descResId,
+                                        recommendResId = row.recommendResId,
+                                        options = row.options,
+                                        currentValue = row.value,
+                                        onValueChange = row.onChange,
+                                        formatResId = row.formatResId,
+                                        showDescription = false,
+                                        chipFocusRequester = if (index == 0) rightFirstFocus else null,
+                                        modifier = Modifier.onFocusChanged { state ->
+                                            if (state.hasFocus) focusedBufferIndex = index
+                                        }
+                                    )
+                                }
+                                item {
+                                    // 重置默认（账号页按钮样式：聚焦白底黑字）
+                                    ResetBufferButton(
+                                        onClick = {
+                                            val defaults = prefs.getBufferDefaults()
+                                            minBufferMs = defaults.minBufferMs
+                                            maxBufferMs = defaults.maxBufferMs
+                                            playbackBufferMs = defaults.playbackBufferMs
+                                            rebufferMs = defaults.rebufferMs
+                                            bufferSizeBytes = defaults.bufferSizeBytes
+                                            prefs.resetBufferDefaults()
+                                        }
+                                    )
+                                }
+                            }
                         }
+                    }
+
+                    // 缓冲设置：底部显示当前聚焦项的说明与推荐值
+                    if (selectedSection == PlaybackSection.Buffer) {
+                        val focused = bufferRows[focusedBufferIndex.coerceIn(bufferRows.indices)]
+                        BufferHelpText(descResId = focused.descResId, recommendResId = focused.recommendResId)
                     }
                 }
             }
@@ -542,9 +543,13 @@ private fun SectionItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    // 聚焦时容器为白底，文字需切为深色；标题由 Surface 的 contentColor 自动处理，副标题需手动跟随
+    var isFocused by remember { mutableStateOf(false) }
+
     Surface(
         onClick = onClick,
         modifier = modifier
+            .onFocusChanged { isFocused = it.isFocused }
             .fillMaxWidth()
             .height(48.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
@@ -589,7 +594,11 @@ private fun SectionItem(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 1.dp),
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.55f)
+                    color = when {
+                        isFocused -> Color.Black.copy(alpha = 0.6f)
+                        isSelected -> Color.White.copy(alpha = 0.85f)
+                        else -> Color.White.copy(alpha = 0.55f)
+                    }
                 )
             }
         }

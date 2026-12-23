@@ -125,25 +125,25 @@ fun MenuDialog(
                             }
                         }
 
-                        // 登出项
-                        if (isShowLogout) {
-                            menuItems.add {
-                                MenuListItem(
-                                    text = stringResource(R.string.logout),
-                                    icon = Icons.AutoMirrored.Filled.ExitToApp,
-                                    onClick = { onLogout(); onDismiss() },
-                                    primaryColor = currentPrimaryColor
-                                )
-                            }
-                        }
-
-                        // 设置入口：主题/播放/代理/按键/安全/在线字幕统一放在设置页面
+                        // 设置入口：主题/播放/代理/按键/安全/在线字幕统一放在设置页面（位于切换账号之下）
                         if (onSettings != null) {
                             menuItems.add {
                                 MenuListItem(
                                     text = stringResource(R.string.settings),
                                     icon = Icons.Filled.Settings,
                                     onClick = { onSettings(); onDismiss() },
+                                    primaryColor = currentPrimaryColor
+                                )
+                            }
+                        }
+
+                        // 登出项（保持在最后）
+                        if (isShowLogout) {
+                            menuItems.add {
+                                MenuListItem(
+                                    text = stringResource(R.string.logout),
+                                    icon = Icons.AutoMirrored.Filled.ExitToApp,
+                                    onClick = { onLogout(); onDismiss() },
                                     primaryColor = currentPrimaryColor
                                 )
                             }
