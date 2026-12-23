@@ -392,5 +392,12 @@
     <string name="source_pref_dv_first">Dolby Vision first</string>
     <string name="source_pref_hdr_first">HDR first</string>
     <string name="source_pref_smooth">Smooth first (lower bitrate)</string>
+    <string name="source_pref_quality_first">Quality first (highest resolution/bitrate)</string>
     <string name="source_pref_default">Default order</string>
+
+    <!-- Video size alignment (decoder compatibility) -->
+    <string name="video_align_section">Video Size Alignment (decoder compatibility)</string>
+    <string name="video_align_auto">Auto (decoder-declared alignment)</string>
+    <string name="video_align_force">Always align to 16 (fixes some 4K files failing on Xiaomi MTK TVs)</string>
+    <string name="video_align_off">Off</string>
 </resources>

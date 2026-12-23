@@ -81,6 +81,9 @@ fun PlaybackSettingsScreen(
     // 多片源版本优先：0 杜比视界优先 / 1 HDR优先 / 2 流畅优先 / 3 默认排序
     var sourcePref by remember { mutableIntStateOf(prefs.sourcePreference) }
 
+    // 视频尺寸对齐（解码兼容）：自动 / 固定 16 / 关闭
+    var videoAlignment by remember { mutableIntStateOf(prefs.videoAlignment) }
+
     // 跳过片头
     var autoSkipIntro by remember { mutableStateOf(prefs.autoSkipIntro) }
 
@@ -256,11 +259,50 @@ fun PlaybackSettingsScreen(
                     }
                     item {
                         SettingOptionRow(
+                            title = stringResource(R.string.source_pref_quality_first),
+                            isSelected = sourcePref == 4
+                        ) {
+                            sourcePref = 4
+                            prefs.sourcePreference = 4
+                        }
+                    }
+                    item {
+                        SettingOptionRow(
                             title = stringResource(R.string.source_pref_default),
                             isSelected = sourcePref == 3
                         ) {
                             sourcePref = 3
                             prefs.sourcePreference = 3
+                        }
+                    }
+
+                    // ===== 视频尺寸对齐（解码兼容） =====
+                    item { SectionTitle(stringResource(R.string.video_align_section)) }
+                    item {
+                        SettingOptionRow(
+                            title = stringResource(R.string.video_align_auto),
+                            isSelected = videoAlignment == PreferencesManager.VIDEO_ALIGN_AUTO
+                        ) {
+                            videoAlignment = PreferencesManager.VIDEO_ALIGN_AUTO
+                            prefs.videoAlignment = PreferencesManager.VIDEO_ALIGN_AUTO
+                        }
+                    }
+                    item {
+                        SettingOptionRow(
+                            title = stringResource(R.string.video_align_force),
+                            isSelected = videoAlignment == PreferencesManager.VIDEO_ALIGN_FORCE_16
+                        ) {
+                            videoAlignment = PreferencesManager.VIDEO_ALIGN_FORCE_16
+                            prefs.videoAlignment = PreferencesManager.VIDEO_ALIGN_FORCE_16
+                        }
+                    }
+                    item {
+                        SettingOptionRow(
+                            title = stringResource(R.string.video_align_off),
+                            isSelected = videoAlignment == PreferencesManager.VIDEO_ALIGN_OFF
+                        ) {
+                            videoAlignment = PreferencesManager.VIDEO_ALIGN_OFF
+                            prefs.videoAlignment = PreferencesManager.VIDEO_ALIGN_OFF
                         }
                     }
 

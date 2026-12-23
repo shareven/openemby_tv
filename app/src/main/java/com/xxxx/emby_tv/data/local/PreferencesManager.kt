@@ -45,10 +45,17 @@ class PreferencesManager(context: Context) {
         set(value) = prefs.edit().putString(KEY_PREFERRED_EXTERNAL_PLAYER_PKG, value).apply()
 
     // === 多片源版本优先策略 ===
-    // 0: 杜比视界优先（默认）1: HDR优先 2: 流畅优先（低码率）3: 默认排序
+    // 0: 杜比视界优先（默认）1: HDR优先 2: 流畅优先（低码率）3: 默认排序 4: 清晰度优先（高分辨率/码率）
     var sourcePreference: Int
         get() = prefs.getInt(KEY_SOURCE_PREFERENCE, 0)
         set(value) = prefs.edit().putInt(KEY_SOURCE_PREFERENCE, value).apply()
+
+    // === 视频尺寸对齐（解码兼容） ===
+    // 交付解码器的宽高向上对齐后再 configure，修复小米 MTK 电视播放 3840x1636 等非 16 对齐片源失败。
+    // VIDEO_ALIGN_AUTO：按解码器自己声明的对齐（默认）/ VIDEO_ALIGN_FORCE_16：固定 16 / VIDEO_ALIGN_OFF：关闭
+    var videoAlignment: Int
+        get() = prefs.getInt(KEY_VIDEO_ALIGNMENT, VIDEO_ALIGN_AUTO)
+        set(value) = prefs.edit().putInt(KEY_VIDEO_ALIGNMENT, value).apply()
 
     // === 排序设置 ===
 
@@ -280,6 +287,10 @@ class PreferencesManager(context: Context) {
         private const val KEY_EXTERNAL_PLAYER_MODE = "external_player_mode"
         private const val KEY_PREFERRED_EXTERNAL_PLAYER_PKG = "preferred_external_player_pkg"
         private const val KEY_SOURCE_PREFERENCE = "source_preference"
+        const val VIDEO_ALIGN_AUTO = 0
+        const val VIDEO_ALIGN_FORCE_16 = 1
+        const val VIDEO_ALIGN_OFF = 2
+        private const val KEY_VIDEO_ALIGNMENT = "video_alignment"
         private const val KEY_AUTO_SKIP_INTRO = "auto_skip_intro"
         private const val KEY_DOUBLE_BACK_TO_EXIT = "double_back_to_exit"
         private const val KEY_PLAYBACK_SPEED = "playback_speed"

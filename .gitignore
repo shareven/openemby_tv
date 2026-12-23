@@ -17,5 +17,6 @@
 local.properties
 .kotlin
 key.properties
+release.keystore
 .opencode
 .myconfig

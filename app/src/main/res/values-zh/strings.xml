@@ -392,5 +392,12 @@
     <string name="source_pref_dv_first">杜比视界优先</string>
     <string name="source_pref_hdr_first">HDR 优先</string>
     <string name="source_pref_smooth">流畅优先（低码率）</string>
+    <string name="source_pref_quality_first">清晰度优先（最高分辨率/码率）</string>
     <string name="source_pref_default">默认排序</string>
+
+    <!-- Video size alignment (decoder compatibility) -->
+    <string name="video_align_section">视频尺寸对齐（解码兼容）</string>
+    <string name="video_align_auto">自动（按解码器声明的对齐）</string>
+    <string name="video_align_force">固定对齐到 16（修复小米 MTK 电视部分 4K 片源播放失败）</string>
+    <string name="video_align_off">关闭</string>
 </resources>

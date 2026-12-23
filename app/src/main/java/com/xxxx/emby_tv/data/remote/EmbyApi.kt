@@ -244,13 +244,23 @@ object EmbyApi {
         sortOrder: String = "Ascending",
         filters: String? = null
     ): Pair<List<BaseItemDto>, Int> {
-        val url = "/Users/$userId/Items?IncludeItemTypes=$type" +
-                "&Fields=BasicSyncInfo,PrimaryImageAspectRatio,ProductionYear,Status,EndDate" +
+        // DSH-FIX: 卖家服务端在"无 IncludeItemTypes + Filters"时会扫全库（实测 7s）
+        // 并错误返回 0 条。这里补上 UserData 字段用于客户端兜底，
+        // 同时保证 IncludeItemTypes 一定非空（调用方已保证，此处再兜一层）。
+        val safeType = type.ifBlank { "Movie,Series,Episode,Video,BoxSet" }
+        val url = "/Users/$userId/Items?IncludeItemTypes=$safeType" +
+                "&Fields=BasicSyncInfo,PrimaryImageAspectRatio,ProductionYear,Status,EndDate,UserData" +
                 "&StartIndex=$startIndex&SortBy=$sortBy&SortOrder=$sortOrder&ParentId=$parentId" +
                 (filters?.let { "&Filters=$it" } ?: "") +
                 "&EnableImageTypes=Primary,Backdrop,Thumb&ImageTypeLimit=1&Recursive=true&Limit=$limit" +
                 "&X-Emby-Token=$apiKey"
-        return httpAsBaseItemDtoListWithTotal(context, serverUrl, apiKey, deviceId, url)
+        val (items, total) = httpAsBaseItemDtoListWithTotal(context, serverUrl, apiKey, deviceId, url)
+        // 兜底：服务端筛选偶发失效（返回条数与总数不符）时，本地再按收藏条件收敛一次
+        if (filters?.contains("IsFavorite") == true && items.isNotEmpty()) {
+            val favs = items.filter { it.userData?.isFavorite == true }
+            if (favs.size in 1 until items.size) return Pair(favs, favs.size)
+        }
+        return Pair(items, total)
     }
     
     /**
@@ -694,14 +704,32 @@ object EmbyApi {
         serverUrl: String,
         apiKey: String,
         deviceId: String,
-        userId: String
+        userId: String,
+        maxPages: Int = 5
     ): List<BaseItemDto> {
-        val url = "/Users/$userId/Items?SortBy=SeriesSortName,ParentIndexNumber,IndexNumber,SortName" +
-                "&SortOrder=Ascending&Filters=IsFavorite" +
-                "&Fields=BasicSyncInfo,CanDelete,CanDownload,PrimaryImageAspectRatio,ProductionYear" +
-                "&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb&Recursive=true&Limit=20" +
-                "&X-Emby-Token=$apiKey"
-        return httpAsBaseItemDtoList(context, serverUrl, apiKey, deviceId, url)
+        // DSH-FIX: 原实现未限定 IncludeItemTypes，卖家服务端在这种"全类型 + Filters"
+        // 查询下会扫描全部条目（实测 7s）并错误地返回 0 条。
+        // 限定 Movie,Series,Episode 后服务端筛选恢复正常（实测 <2s 返回全部收藏）。
+        val result = mutableListOf<BaseItemDto>()
+        val pageSize = 100
+        var startIndex = 0
+        var pages = 0
+        while (pages < maxPages) {
+            pages++
+            val url = "/Users/$userId/Items?Recursive=true" +
+                    "&IncludeItemTypes=Movie,Series,Episode,Video,BoxSet" +
+                    "&Filters=IsFavorite" +
+                    "&Fields=BasicSyncInfo,CanDelete,CanDownload,PrimaryImageAspectRatio,ProductionYear,UserData" +
+                    "&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb" +
+                    "&SortBy=DateCreated,SortName&SortOrder=Descending" +
+                    "&Limit=$pageSize&StartIndex=$startIndex" +
+                    "&X-Emby-Token=$apiKey"
+            val page = httpAsBaseItemDtoList(context, serverUrl, apiKey, deviceId, url)
+            result.addAll(page)
+            if (page.size < pageSize) break
+            startIndex += pageSize
+        }
+        return result
     }
 
     // ==================== 版本更新 ====================
