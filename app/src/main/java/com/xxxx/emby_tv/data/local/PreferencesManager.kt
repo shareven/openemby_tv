@@ -153,10 +153,16 @@ class PreferencesManager(context: Context) {
         get() = prefs.getString(KEY_SUBTITLE_SEARCH_LANGUAGE, "") ?: ""
         set(value) = prefs.edit().putString(KEY_SUBTITLE_SEARCH_LANGUAGE, value).apply()
 
+    // 默认字幕语言：播放时无本地记忆则优先选该语言的字幕轨，默认跟随系统语言
+    // ""：跟随服务器默认 / "system"：跟随系统语言 / "off"：不启用 / 其他：SubtitleLanguageResolver 归一化后的语言码
+    var defaultSubtitleLanguage: String
+        get() = prefs.getString(KEY_DEFAULT_SUBTITLE_LANGUAGE, "system") ?: "system"
+        set(value) = prefs.edit().putString(KEY_DEFAULT_SUBTITLE_LANGUAGE, value).apply()
+
     /**
      * 按视频记住上次选择的字幕（本地持久化，不依赖上报给 Emby 的轨道 index）。
      * 值编码：
-     *   ""                  未选过（使用服务器默认）
+     *   ""                  未选过（按「默认字幕语言」设置选轨，无匹配用服务器默认）
      *   "off"               用户主动关闭字幕
      *   "server:<index>"    Emby 服务器字幕轨（index 稳定）
      *   "local:<fileName>"  客户端下载的字幕（文件名稳定，9000+ 运行时 index 不稳定）
@@ -287,6 +293,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_OPENSUBTITLES_PASSWORD = "opensubtitles_password"
 
         private const val KEY_SUBTITLE_SEARCH_LANGUAGE = "subtitle_search_language"
+        private const val KEY_DEFAULT_SUBTITLE_LANGUAGE = "default_subtitle_language"
 
         private const val KEY_SUBTITLE_SELECTION_PREFIX = "subtitle_selection_"
 

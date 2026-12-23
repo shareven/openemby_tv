@@ -55,7 +55,9 @@ import com.xxxx.emby_tv.ui.components.BufferSettingRow
 import com.xxxx.emby_tv.ui.components.IntroMarkerSection
 import com.xxxx.emby_tv.ui.components.MarkerLibraryState
 import com.xxxx.emby_tv.ui.components.MarkerLoadStatus
+import com.xxxx.emby_tv.ui.components.subtitleLanguageLabels
 import com.xxxx.emby_tv.ui.components.toMarkerLibraries
+import com.xxxx.emby_tv.ui.player.SubtitleLanguageResolver
 import com.xxxx.emby_tv.util.ExternalPlayerHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,6 +83,10 @@ fun PlaybackSettingsScreen(
 
     // 跳过片头
     var autoSkipIntro by remember { mutableStateOf(prefs.autoSkipIntro) }
+
+    // 默认字幕语言："" 服务器默认 / "system" 跟随系统（默认） / "off" 不启用 / 其他为语言码
+    var defaultSubLang by remember { mutableStateOf(prefs.defaultSubtitleLanguage) }
+    val languageLabels = subtitleLanguageLabels()
 
     // 标记片头（服务端媒体库设置）
     var markerLibraries by remember { mutableStateOf<List<MarkerLibraryState>>(emptyList()) }
@@ -276,6 +282,45 @@ fun PlaybackSettingsScreen(
                         ) {
                             autoSkipIntro = true
                             prefs.autoSkipIntro = true
+                        }
+                    }
+
+                    // ===== 默认字幕语言 =====
+                    item { SectionTitle(stringResource(R.string.default_subtitle_language)) }
+                    item {
+                        SettingOptionRow(
+                            title = stringResource(R.string.subtitle_lang_server_default),
+                            isSelected = defaultSubLang.isEmpty()
+                        ) {
+                            defaultSubLang = ""
+                            prefs.defaultSubtitleLanguage = ""
+                        }
+                    }
+                    item {
+                        SettingOptionRow(
+                            title = stringResource(R.string.subtitle_lang_system),
+                            isSelected = defaultSubLang == "system"
+                        ) {
+                            defaultSubLang = "system"
+                            prefs.defaultSubtitleLanguage = "system"
+                        }
+                    }
+                    items(SubtitleLanguageResolver.commonLanguages) { code ->
+                        SettingOptionRow(
+                            title = languageLabels[code] ?: code,
+                            isSelected = defaultSubLang == code
+                        ) {
+                            defaultSubLang = code
+                            prefs.defaultSubtitleLanguage = code
+                        }
+                    }
+                    item {
+                        SettingOptionRow(
+                            title = stringResource(R.string.subtitle_lang_off),
+                            isSelected = defaultSubLang == "off"
+                        ) {
+                            defaultSubLang = "off"
+                            prefs.defaultSubtitleLanguage = "off"
                         }
                     }
 

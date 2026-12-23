@@ -1501,18 +1501,7 @@ private fun OnlineSubtitleSearchPanel(
         runSearch(language)
     }
 
-    val languageLabels = mapOf(
-        "zh-CN" to stringResource(R.string.subtitle_language_zh_cn),
-        "zh-TW" to stringResource(R.string.subtitle_language_zh_tw),
-        "eng" to stringResource(R.string.subtitle_language_english),
-        "jpn" to stringResource(R.string.subtitle_language_japanese),
-        "kor" to stringResource(R.string.subtitle_language_korean),
-        "fra" to stringResource(R.string.subtitle_language_french),
-        "deu" to stringResource(R.string.subtitle_language_german),
-        "spa" to stringResource(R.string.subtitle_language_spanish),
-        "rus" to stringResource(R.string.subtitle_language_russian),
-        "por" to stringResource(R.string.subtitle_language_portuguese)
-    )
+    val languageLabels = subtitleLanguageLabels()
     val languageCodes = SubtitleLanguageResolver.commonLanguages.toMutableList().apply {
         val current = selectedLanguage
         if (current != null && current !in this) add(current)
@@ -2133,6 +2122,21 @@ private fun OpenSubtitlesKeyConfigDialog(
         description = stringResource(R.string.online_subtitle_opensubtitles_desc)
     )
 }
+
+/** 语言码 → 本地化语言名（在线字幕搜索面板、语言选择弹窗、播放设置页共用） */
+@Composable
+fun subtitleLanguageLabels(): Map<String, String> = mapOf(
+    "zh-CN" to stringResource(R.string.subtitle_language_zh_cn),
+    "zh-TW" to stringResource(R.string.subtitle_language_zh_tw),
+    "eng" to stringResource(R.string.subtitle_language_english),
+    "jpn" to stringResource(R.string.subtitle_language_japanese),
+    "kor" to stringResource(R.string.subtitle_language_korean),
+    "fra" to stringResource(R.string.subtitle_language_french),
+    "deu" to stringResource(R.string.subtitle_language_german),
+    "spa" to stringResource(R.string.subtitle_language_spanish),
+    "rus" to stringResource(R.string.subtitle_language_russian),
+    "por" to stringResource(R.string.subtitle_language_portuguese)
+)
 
 /**
  * 字幕语言选择弹窗：TV 端用列表选择，替代原先的横向 chip 行。

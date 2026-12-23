@@ -222,6 +222,12 @@
     <string name="skip_intro">Skip Intro</string>
     <string name="auto_skip_intro">Auto Skip Intro</string>
     <string name="manual_skip_intro">Manual Skip Intro</string>
+
+    <!-- Default Subtitle Language (playback settings) -->
+    <string name="default_subtitle_language">Default Subtitle Language</string>
+    <string name="subtitle_lang_server_default">Follow server default</string>
+    <string name="subtitle_lang_system">Follow system language</string>
+    <string name="subtitle_lang_off">Subtitles off</string>
     <string name="intro_detected">Intro detected</string>
 
     <!-- Intro Marker (server-side library setting) -->

@@ -100,6 +100,7 @@ import com.xxxx.emby_tv.ui.components.getVideoTrack
 import com.xxxx.emby_tv.ui.player.MkvCompressedSubtitleDetector
 import com.xxxx.emby_tv.ui.player.PlayerTrackManager
 import com.xxxx.emby_tv.ui.player.SubtitleConfigBuilder
+import com.xxxx.emby_tv.ui.player.SubtitleLanguageResolver
 import com.xxxx.emby_tv.ui.player.SubtitleOffsetController
 import com.xxxx.emby_tv.ui.viewmodel.PlayerViewModel
 import com.xxxx.emby_tv.data.repository.OnlineSubtitleRepository
@@ -1072,10 +1073,29 @@ fun PlayerScreen(
         preferencesManager.setSubtitleSelection(mediaId, selection)
     }
 
+    /**
+     * 无本地记忆时按「播放设置 → 默认字幕语言」选轨：
+     * 跟随系统 / 指定语言 → 取第一条同语言的非强制字幕轨（语言经 normalizeLanguage 归一后比较，
+     * 泛化中文 chi/zh/zho 按目标语言的简繁取向处理）；不启用 → -1；跟随服务器默认或匹配不到 → fallback。
+     */
+    fun pickDefaultSubtitleIndex(fallback: Int): Int {
+        val target = when (val pref = preferencesManager.defaultSubtitleLanguage) {
+            "" -> return fallback
+            "off" -> return -1
+            "system" -> SubtitleLanguageResolver.systemLanguage(context)
+            else -> pref
+        }
+        return subtitleTracks.firstOrNull { track ->
+            val lang = track.language
+            !lang.isNullOrBlank() && track.isForced != true &&
+                SubtitleLanguageResolver.normalizeLanguage(lang, target) == target
+        }?.index ?: fallback
+    }
+
     /** 加载播放信息并挂载缓存字幕后，按本地记忆恢复字幕 index；无记忆或匹配失败时用回退值 */
     fun restoreSubtitleIndex(fallback: Int): Int {
         val remembered = preferencesManager.getSubtitleSelection(mediaId)
-        if (remembered.isBlank()) return fallback
+        if (remembered.isBlank()) return pickDefaultSubtitleIndex(fallback)
         return when {
             remembered == "off" -> -1
             remembered.startsWith("local:") -> {
@@ -1302,7 +1322,7 @@ fun PlayerScreen(
                 selectedAudioIndex = source?.defaultAudioStreamIndex ?: -1
             }
             if (selectedSubtitleIndex == -99) {
-                // 优先从本地记忆恢复上次字幕选择（含客户端下载字幕），无记忆才用服务器默认
+                // 优先从本地记忆恢复上次字幕选择（含客户端下载字幕），无记忆按「默认字幕语言」设置选轨，最后用服务器默认
                 selectedSubtitleIndex = restoreSubtitleIndex(source?.defaultSubtitleStreamIndex ?: -1)
             }
 
