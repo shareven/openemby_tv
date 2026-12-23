@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -249,26 +251,32 @@ fun BufferSettingRow(
     currentValue: Int,
     onValueChange: (Int) -> Unit,
     formatResId: Int,
+    modifier: Modifier = Modifier,
+    /** false 时隐藏说明与推荐值（供空间有限的设置页紧凑显示） */
+    showDescription: Boolean = true,
+    /** 可选：绑定到数值按钮上，便于外部把焦点移到本行 */
+    chipFocusRequester: FocusRequester? = null,
 ) {
     var currentIndex by remember(currentValue, options) {
         mutableIntStateOf(options.indexOf(currentValue).coerceAtLeast(0))
     }
 
-    fun decrementValue() {
-        if (currentIndex > 0) {
-            currentIndex--
-            onValueChange(options[currentIndex])
-        }
+    // 已在边界时返回 false，让按键继续向上传递（例如移动到左侧分类列表）
+    fun decrementValue(): Boolean {
+        if (currentIndex <= 0) return false
+        currentIndex--
+        onValueChange(options[currentIndex])
+        return true
     }
 
-    fun incrementValue() {
-        if (currentIndex < options.size - 1) {
-            currentIndex++
-            onValueChange(options[currentIndex])
-        }
+    fun incrementValue(): Boolean {
+        if (currentIndex >= options.size - 1) return false
+        currentIndex++
+        onValueChange(options[currentIndex])
+        return true
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -308,17 +316,17 @@ fun BufferSettingRow(
                         focusedContentColor = MaterialTheme.colorScheme.onSecondary
                     ),
                     modifier = Modifier
+                        .then(
+                            if (chipFocusRequester != null) Modifier.focusRequester(chipFocusRequester)
+                            else Modifier
+                        )
                         .onKeyEvent { keyEvent ->
                             when {
-                                keyEvent.key == Key.DirectionLeft && keyEvent.type == KeyEventType.KeyDown -> {
+                                keyEvent.key == Key.DirectionLeft && keyEvent.type == KeyEventType.KeyDown ->
                                     decrementValue()
-                                    true
-                                }
 
-                                keyEvent.key == Key.DirectionRight && keyEvent.type == KeyEventType.KeyDown -> {
+                                keyEvent.key == Key.DirectionRight && keyEvent.type == KeyEventType.KeyDown ->
                                     incrementValue()
-                                    true
-                                }
 
                                 else -> false
                             }
@@ -348,20 +356,22 @@ fun BufferSettingRow(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        if (showDescription) {
+            Spacer(modifier = Modifier.height(8.dp))
 
-        Text(
-            text = stringResource(descResId),
-            style = TvMaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.7f)
-        )
+            Text(
+                text = stringResource(descResId),
+                style = TvMaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.7f)
+            )
 
-        Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-        Text(
-            text = stringResource(recommendResId),
-            style = TvMaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.5f)
-        )
+            Text(
+                text = stringResource(recommendResId),
+                style = TvMaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.5f)
+            )
+        }
     }
 }

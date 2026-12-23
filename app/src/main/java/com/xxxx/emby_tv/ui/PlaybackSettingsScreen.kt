@@ -7,14 +7,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -27,8 +31,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -36,8 +42,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
@@ -62,8 +70,25 @@ import com.xxxx.emby_tv.util.ExternalPlayerHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** 左侧分类，顺序即列表顺序 */
+private enum class PlaybackSection { ExternalPlayer, DefaultPlayer, SourcePref, VideoAlign, SkipIntro, SubtitleLang, IntroMarker, Buffer }
+
+private class SectionEntry(val section: PlaybackSection, val title: String, val summary: String?)
+
+/** 右侧单选选项 */
+private class OptionEntry(val label: String, val selected: Boolean, val value: Int)
+
+/** 缓冲设置的一行（供右栏列表与底部说明共用） */
+private class BufferRow(
+    val nameResId: Int, val descResId: Int, val recommendResId: Int,
+    val options: List<Int>, val value: Int, val formatResId: Int, val onChange: (Int) -> Unit
+)
+
 /**
- * 播放设置页（样式对齐账号管理页：居中卡片 + 白底黑字聚焦）
+ * 播放设置页：左右两栏布局。
+ * 左栏为全部分类（带当前值摘要，一屏可见，上下键切换分类并即时预览右侧内容，右键进入右栏）；
+ * 右栏显示所选分类的选项。返回键在 KeyDown 阶段拦截（与其他设置页一致），
+ * 避免在 KeyUp 阶段消费导致 framework 残留返回键跟踪状态、下一次返回误触发首页的退出拦截。
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -71,6 +96,7 @@ fun PlaybackSettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val prefs = remember { PreferencesManager(context) }
 
     // 外部播放器偏好：0 从不 / 1 总是 / 2 仅杜比视界
@@ -78,7 +104,7 @@ fun PlaybackSettingsScreen(
     var preferredPlayerPkg by remember { mutableStateOf(prefs.preferredExternalPlayerPackage) }
     var players by remember { mutableStateOf<List<ExternalPlayerHelper.PlayerOption>>(emptyList()) }
 
-    // 多片源版本优先：0 杜比视界优先 / 1 HDR优先 / 2 流畅优先 / 3 默认排序
+    // 多片源版本优先：0 杜比视界优先 / 1 HDR优先 / 2 流畅优先 / 3 默认排序 / 4 清晰度优先
     var sourcePref by remember { mutableIntStateOf(prefs.sourcePreference) }
 
     // 视频尺寸对齐（解码兼容）：自动 / 固定 16 / 关闭
@@ -94,6 +120,27 @@ fun PlaybackSettingsScreen(
     // 标记片头（服务端媒体库设置）
     var markerLibraries by remember { mutableStateOf<List<MarkerLibraryState>>(emptyList()) }
     var markerStatus by remember { mutableStateOf<MarkerLoadStatus>(MarkerLoadStatus.Loading) }
+
+    // 缓冲设置
+    var minBufferMs by remember { mutableIntStateOf(prefs.minBufferMs) }
+    var maxBufferMs by remember { mutableIntStateOf(prefs.maxBufferMs) }
+    var playbackBufferMs by remember { mutableIntStateOf(prefs.playbackBufferMs) }
+    var rebufferMs by remember { mutableIntStateOf(prefs.rebufferMs) }
+    var bufferSizeBytes by remember { mutableIntStateOf(prefs.bufferSizeBytes) }
+
+    // 当前选中的分类与左栏焦点
+    var selectedSection by remember { mutableStateOf(PlaybackSection.ExternalPlayer) }
+    val sectionFocusRequesters = remember { PlaybackSection.entries.map { FocusRequester() } }
+    // 绑定到右栏当前分类的第一行，供从左栏按右键进入时聚焦
+    val rightFirstFocus = remember { FocusRequester() }
+    // 缓冲设置：当前聚焦的行，用于在底部显示其说明
+    var focusedBufferIndex by remember { mutableIntStateOf(0) }
+
+    // 从左栏进入右栏：优先聚焦右栏第一行；首行不可用（未组合，如标记片头区块）时退回默认焦点搜索
+    fun enterRightPane() {
+        val requested = runCatching { rightFirstFocus.requestFocus() }.isSuccess
+        if (!requested) focusManager.moveFocus(FocusDirection.Right)
+    }
 
     LaunchedEffect(Unit) {
         try {
@@ -114,19 +161,10 @@ fun PlaybackSettingsScreen(
         }
     }
 
-    // 缓冲设置
-    var minBufferMs by remember { mutableIntStateOf(prefs.minBufferMs) }
-    var maxBufferMs by remember { mutableIntStateOf(prefs.maxBufferMs) }
-    var playbackBufferMs by remember { mutableIntStateOf(prefs.playbackBufferMs) }
-    var rebufferMs by remember { mutableIntStateOf(prefs.rebufferMs) }
-    var bufferSizeBytes by remember { mutableIntStateOf(prefs.bufferSizeBytes) }
-
-    val firstFocusRequester = remember { FocusRequester() }
-
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(150)
         try {
-            firstFocusRequester.requestFocus()
+            sectionFocusRequesters[selectedSection.ordinal].requestFocus()
         } catch (_: Exception) {
         }
         players = withContext(Dispatchers.IO) {
@@ -134,11 +172,113 @@ fun PlaybackSettingsScreen(
         }
     }
 
+    // 左栏分类及其当前值摘要
+    val externalModeLabel = stringResource(
+        when (externalMode) {
+            1 -> R.string.external_player_always
+            2 -> R.string.external_player_dv_only
+            else -> R.string.external_player_never
+        }
+    )
+    val playerLabel = players.find { it.packageName == preferredPlayerPkg }?.label
+        ?: stringResource(R.string.external_player_system)
+    val sourcePrefLabel = stringResource(
+        when (sourcePref) {
+            0 -> R.string.source_pref_dv_first
+            1 -> R.string.source_pref_hdr_first
+            2 -> R.string.source_pref_smooth
+            4 -> R.string.source_pref_quality_first
+            else -> R.string.source_pref_default
+        }
+    )
+    val alignLabel = stringResource(
+        when (videoAlignment) {
+            PreferencesManager.VIDEO_ALIGN_FORCE_16 -> R.string.video_align_force
+            PreferencesManager.VIDEO_ALIGN_OFF -> R.string.video_align_off
+            else -> R.string.video_align_auto
+        }
+    )
+    val skipIntroLabel = stringResource(if (autoSkipIntro) R.string.auto_skip_intro else R.string.manual_skip_intro)
+    val subtitleLabel = when (defaultSubLang) {
+        "" -> stringResource(R.string.subtitle_lang_server_default)
+        "system" -> stringResource(R.string.subtitle_lang_system)
+        "off" -> stringResource(R.string.subtitle_lang_off)
+        else -> languageLabels[defaultSubLang] ?: defaultSubLang
+    }
+
+    val sections = listOf(
+        SectionEntry(PlaybackSection.ExternalPlayer, stringResource(R.string.external_player_preference), externalModeLabel),
+        SectionEntry(PlaybackSection.DefaultPlayer, stringResource(R.string.default_external_player), playerLabel),
+        SectionEntry(PlaybackSection.SourcePref, stringResource(R.string.source_preference), sourcePrefLabel),
+        SectionEntry(PlaybackSection.VideoAlign, stringResource(R.string.video_align_section), alignLabel),
+        SectionEntry(PlaybackSection.SkipIntro, stringResource(R.string.skip_intro), skipIntroLabel),
+        SectionEntry(PlaybackSection.SubtitleLang, stringResource(R.string.default_subtitle_language), subtitleLabel),
+        SectionEntry(PlaybackSection.IntroMarker, stringResource(R.string.intro_marker_section), null),
+        SectionEntry(PlaybackSection.Buffer, stringResource(R.string.buffer_settings), null),
+    )
+
+    // 右栏各分类的选项（LazyListScope 内不能调用 stringResource，需在此预先构建）
+    val externalModeOptions = listOf(
+        OptionEntry(stringResource(R.string.external_player_never), externalMode == 0, 0),
+        OptionEntry(stringResource(R.string.external_player_always), externalMode == 1, 1),
+        OptionEntry(stringResource(R.string.external_player_dv_only), externalMode == 2, 2),
+    )
+    val systemPlayerLabel = stringResource(R.string.external_player_system)
+    val sourcePrefOptions = listOf(
+        OptionEntry(stringResource(R.string.source_pref_dv_first), sourcePref == 0, 0),
+        OptionEntry(stringResource(R.string.source_pref_hdr_first), sourcePref == 1, 1),
+        OptionEntry(stringResource(R.string.source_pref_smooth), sourcePref == 2, 2),
+        OptionEntry(stringResource(R.string.source_pref_quality_first), sourcePref == 4, 4),
+        OptionEntry(stringResource(R.string.source_pref_default), sourcePref == 3, 3),
+    )
+    val videoAlignOptions = listOf(
+        OptionEntry(stringResource(R.string.video_align_auto), videoAlignment == PreferencesManager.VIDEO_ALIGN_AUTO, PreferencesManager.VIDEO_ALIGN_AUTO),
+        OptionEntry(stringResource(R.string.video_align_force), videoAlignment == PreferencesManager.VIDEO_ALIGN_FORCE_16, PreferencesManager.VIDEO_ALIGN_FORCE_16),
+        OptionEntry(stringResource(R.string.video_align_off), videoAlignment == PreferencesManager.VIDEO_ALIGN_OFF, PreferencesManager.VIDEO_ALIGN_OFF),
+    )
+    val skipIntroOptions = listOf(
+        OptionEntry(stringResource(R.string.manual_skip_intro), !autoSkipIntro, 0),
+        OptionEntry(stringResource(R.string.auto_skip_intro), autoSkipIntro, 1),
+    )
+    // 默认字幕语言：两列网格，14 个选项一屏可见
+    val subtitleCodes = listOf("", "system", *SubtitleLanguageResolver.commonLanguages.toTypedArray(), "off")
+    val subtitleOptions = listOf(
+        stringResource(R.string.subtitle_lang_server_default),
+        stringResource(R.string.subtitle_lang_system),
+        *SubtitleLanguageResolver.commonLanguages.map { languageLabels[it] ?: it }.toTypedArray(),
+        stringResource(R.string.subtitle_lang_off),
+    ).mapIndexed { index, label -> OptionEntry(label, defaultSubLang == subtitleCodes[index], index) }
+    val markerStatusText = when (markerStatus) {
+        MarkerLoadStatus.Loading -> stringResource(R.string.intro_marker_loading)
+        MarkerLoadStatus.Denied -> stringResource(R.string.intro_marker_need_admin)
+        MarkerLoadStatus.Failed -> stringResource(R.string.intro_marker_load_failed)
+        MarkerLoadStatus.NoLibraries -> stringResource(R.string.intro_marker_no_libraries)
+        MarkerLoadStatus.Loaded -> ""
+    }
+
+    val bufferRows = listOf(
+        BufferRow(R.string.min_buffer, R.string.min_buffer_desc, R.string.min_buffer_recommend,
+            listOf(15_000, 20_000, 30_000, 45_000, 60_000, 90_000, 120_000), minBufferMs, R.string.seconds,
+            { minBufferMs = it; prefs.minBufferMs = it }),
+        BufferRow(R.string.max_buffer, R.string.max_buffer_desc, R.string.max_buffer_recommend,
+            listOf(30_000, 60_000, 90_000, 120_000, 180_000, 300_000), maxBufferMs, R.string.seconds,
+            { maxBufferMs = it; prefs.maxBufferMs = it }),
+        BufferRow(R.string.playback_buffer, R.string.playback_buffer_desc, R.string.playback_buffer_recommend,
+            listOf(1_000, 2_000, 3_000, 5_000, 8_000, 10_000), playbackBufferMs, R.string.seconds,
+            { playbackBufferMs = it; prefs.playbackBufferMs = it }),
+        BufferRow(R.string.rebuffer, R.string.rebuffer_desc, R.string.rebuffer_recommend,
+            listOf(3_000, 5_000, 8_000, 10_000, 15_000, 20_000), rebufferMs, R.string.seconds,
+            { rebufferMs = it; prefs.rebufferMs = it }),
+        BufferRow(R.string.buffer_size, R.string.buffer_size_desc, R.string.buffer_size_recommend,
+            listOf(32_768_000, 65_536_000, 134_217_728, 268_435_456, 536_870_912), bufferSizeBytes, R.string.mega_bytes,
+            { bufferSizeBytes = it; prefs.bufferSizeBytes = it }),
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .onKeyEvent { event ->
-                if (event.key == Key.Back && event.type == KeyEventType.KeyUp) {
+                if (event.key == Key.Back && event.type == KeyEventType.KeyDown) {
                     onBack()
                     true
                 } else false
@@ -148,8 +288,10 @@ fun PlaybackSettingsScreen(
         // 主卡片容器（同账号页）
         Surface(
             modifier = Modifier
-                .width(700.dp)
-                .heightIn(min = 400.dp, max = 620.dp),
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.96f)
+                .widthIn(max = 1180.dp)
+                .heightIn(max = 720.dp),
             shape = RoundedCornerShape(24.dp),
             colors = androidx.tv.material3.SurfaceDefaults.colors(
                 containerColor = Color(0xFF161616).copy(alpha = 0.6f)
@@ -158,7 +300,7 @@ fun PlaybackSettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(32.dp)
+                    .padding(horizontal = 24.dp, vertical = 14.dp)
             ) {
                 Text(
                     text = stringResource(R.string.playback_settings),
@@ -168,372 +310,353 @@ fun PlaybackSettingsScreen(
                     )
                 )
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // ===== 外部播放器偏好 =====
-                    item { SectionTitle(stringResource(R.string.external_player_preference)) }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.external_player_never),
-                            isSelected = externalMode == 0,
-                            isFirst = true,
-                            focusRequester = firstFocusRequester
-                        ) {
-                            externalMode = 0
-                            prefs.externalPlayerMode = 0
-                        }
-                    }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.external_player_always),
-                            isSelected = externalMode == 1
-                        ) {
-                            externalMode = 1
-                            prefs.externalPlayerMode = 1
-                        }
-                    }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.external_player_dv_only),
-                            isSelected = externalMode == 2
-                        ) {
-                            externalMode = 2
-                            prefs.externalPlayerMode = 2
+                Row(modifier = Modifier.weight(1f)) {
+                    // ===== 左栏：分类列表 =====
+                    LazyColumn(
+                        modifier = Modifier
+                            .width(268.dp)
+                            .fillMaxHeight()
+                            .onKeyEvent { event ->
+                                if (event.key == Key.DirectionRight && event.type == KeyEventType.KeyDown) {
+                                    enterRightPane()
+                                    true
+                                } else false
+                            },
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        itemsIndexed(sections, key = { _, entry -> entry.section }) { index, entry ->
+                            val isSelected = entry.section == selectedSection
+                            SectionItem(
+                                title = entry.title,
+                                summary = entry.summary,
+                                isSelected = isSelected,
+                                modifier = Modifier
+                                    .onFocusChanged { state ->
+                                        if (state.isFocused) selectedSection = entry.section
+                                    }
+                                    .focusRequester(sectionFocusRequesters[index]),
+                                onClick = {
+                                    selectedSection = entry.section
+                                    enterRightPane()
+                                }
+                            )
                         }
                     }
 
-                    // ===== 默认外部播放器 =====
-                    item { SectionTitle(stringResource(R.string.default_external_player)) }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.external_player_system),
-                            isSelected = preferredPlayerPkg.isEmpty()
-                        ) {
-                            preferredPlayerPkg = ""
-                            prefs.preferredExternalPlayerPackage = ""
-                        }
-                    }
-                    items(players) { player ->
-                        SettingOptionRow(
-                            title = player.label,
-                            isSelected = preferredPlayerPkg == player.packageName
-                        ) {
-                            preferredPlayerPkg = player.packageName ?: ""
-                            prefs.preferredExternalPlayerPackage = preferredPlayerPkg
-                        }
-                    }
+                    Spacer(modifier = Modifier.width(20.dp))
 
-                    // ===== 多片源版本优先 =====
-                    item { SectionTitle(stringResource(R.string.source_preference)) }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.source_pref_dv_first),
-                            isSelected = sourcePref == 0
-                        ) {
-                            sourcePref = 0
-                            prefs.sourcePreference = 0
-                        }
-                    }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.source_pref_hdr_first),
-                            isSelected = sourcePref == 1
-                        ) {
-                            sourcePref = 1
-                            prefs.sourcePreference = 1
-                        }
-                    }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.source_pref_smooth),
-                            isSelected = sourcePref == 2
-                        ) {
-                            sourcePref = 2
-                            prefs.sourcePreference = 2
-                        }
-                    }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.source_pref_quality_first),
-                            isSelected = sourcePref == 4
-                        ) {
-                            sourcePref = 4
-                            prefs.sourcePreference = 4
-                        }
-                    }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.source_pref_default),
-                            isSelected = sourcePref == 3
-                        ) {
-                            sourcePref = 3
-                            prefs.sourcePreference = 3
-                        }
-                    }
+                    // ===== 右栏：所选分类的选项 =====
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        Text(
+                            text = sections[selectedSection.ordinal].title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
 
-                    // ===== 视频尺寸对齐（解码兼容） =====
-                    item { SectionTitle(stringResource(R.string.video_align_section)) }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.video_align_auto),
-                            isSelected = videoAlignment == PreferencesManager.VIDEO_ALIGN_AUTO
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(vertical = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            videoAlignment = PreferencesManager.VIDEO_ALIGN_AUTO
-                            prefs.videoAlignment = PreferencesManager.VIDEO_ALIGN_AUTO
-                        }
-                    }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.video_align_force),
-                            isSelected = videoAlignment == PreferencesManager.VIDEO_ALIGN_FORCE_16
-                        ) {
-                            videoAlignment = PreferencesManager.VIDEO_ALIGN_FORCE_16
-                            prefs.videoAlignment = PreferencesManager.VIDEO_ALIGN_FORCE_16
-                        }
-                    }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.video_align_off),
-                            isSelected = videoAlignment == PreferencesManager.VIDEO_ALIGN_OFF
-                        ) {
-                            videoAlignment = PreferencesManager.VIDEO_ALIGN_OFF
-                            prefs.videoAlignment = PreferencesManager.VIDEO_ALIGN_OFF
-                        }
-                    }
+                            when (selectedSection) {
+                                PlaybackSection.ExternalPlayer -> optionRows(externalModeOptions, rightFirstFocus) {
+                                    externalMode = it
+                                    prefs.externalPlayerMode = it
+                                }
 
-                    // ===== 跳过片头 =====
-                    item { SectionTitle(stringResource(R.string.skip_intro)) }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.manual_skip_intro),
-                            isSelected = !autoSkipIntro
-                        ) {
-                            autoSkipIntro = false
-                            prefs.autoSkipIntro = false
-                        }
-                    }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.auto_skip_intro),
-                            isSelected = autoSkipIntro
-                        ) {
-                            autoSkipIntro = true
-                            prefs.autoSkipIntro = true
-                        }
-                    }
-
-                    // ===== 默认字幕语言 =====
-                    item { SectionTitle(stringResource(R.string.default_subtitle_language)) }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.subtitle_lang_server_default),
-                            isSelected = defaultSubLang.isEmpty()
-                        ) {
-                            defaultSubLang = ""
-                            prefs.defaultSubtitleLanguage = ""
-                        }
-                    }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.subtitle_lang_system),
-                            isSelected = defaultSubLang == "system"
-                        ) {
-                            defaultSubLang = "system"
-                            prefs.defaultSubtitleLanguage = "system"
-                        }
-                    }
-                    items(SubtitleLanguageResolver.commonLanguages) { code ->
-                        SettingOptionRow(
-                            title = languageLabels[code] ?: code,
-                            isSelected = defaultSubLang == code
-                        ) {
-                            defaultSubLang = code
-                            prefs.defaultSubtitleLanguage = code
-                        }
-                    }
-                    item {
-                        SettingOptionRow(
-                            title = stringResource(R.string.subtitle_lang_off),
-                            isSelected = defaultSubLang == "off"
-                        ) {
-                            defaultSubLang = "off"
-                            prefs.defaultSubtitleLanguage = "off"
-                        }
-                    }
-
-                    // ===== 标记片头（服务端） =====
-                    item { SectionTitle(stringResource(R.string.intro_marker_section)) }
-                    when (markerStatus) {
-                        MarkerLoadStatus.Loading -> {
-                            item { MarkerDescText(stringResource(R.string.intro_marker_loading)) }
-                        }
-                        MarkerLoadStatus.Denied -> {
-                            item { MarkerDescText(stringResource(R.string.intro_marker_need_admin)) }
-                        }
-                        MarkerLoadStatus.Failed -> {
-                            item { MarkerDescText(stringResource(R.string.intro_marker_load_failed)) }
-                        }
-                        MarkerLoadStatus.NoLibraries -> {
-                            item { MarkerDescText(stringResource(R.string.intro_marker_no_libraries)) }
-                        }
-                        MarkerLoadStatus.Loaded -> {
-                            item {
-                                IntroMarkerSection(
-                                    libraries = markerLibraries,
-                                    onUpdateLibrary = { itemId, update ->
-                                        markerLibraries = markerLibraries.map {
-                                            if (it.itemId == itemId) update(it) else it
-                                        }
-                                    },
-                                    showDescription = true,
-                                    rowSpacing = 8.dp,
-                                    optionRow = { label, selected, onClick ->
+                                PlaybackSection.DefaultPlayer -> {
+                                    item {
                                         SettingOptionRow(
-                                            title = label,
-                                            isSelected = selected,
-                                            onClick = onClick
+                                            title = systemPlayerLabel,
+                                            isSelected = preferredPlayerPkg.isEmpty(),
+                                            modifier = Modifier.focusRequester(rightFirstFocus)
+                                        ) {
+                                            preferredPlayerPkg = ""
+                                            prefs.preferredExternalPlayerPackage = ""
+                                        }
+                                    }
+                                    items(players, key = { it.packageName ?: it.label }) { player ->
+                                        SettingOptionRow(
+                                            title = player.label,
+                                            isSelected = preferredPlayerPkg == player.packageName
+                                        ) {
+                                            preferredPlayerPkg = player.packageName ?: ""
+                                            prefs.preferredExternalPlayerPackage = preferredPlayerPkg
+                                        }
+                                    }
+                                }
+
+                                PlaybackSection.SourcePref -> optionRows(sourcePrefOptions, rightFirstFocus) {
+                                    sourcePref = it
+                                    prefs.sourcePreference = it
+                                }
+
+                                PlaybackSection.VideoAlign -> optionRows(videoAlignOptions, rightFirstFocus) {
+                                    videoAlignment = it
+                                    prefs.videoAlignment = it
+                                }
+
+                                PlaybackSection.SkipIntro -> optionRows(skipIntroOptions, rightFirstFocus) {
+                                    autoSkipIntro = it == 1
+                                    prefs.autoSkipIntro = autoSkipIntro
+                                }
+
+                                PlaybackSection.SubtitleLang -> optionGrid(subtitleOptions, rightFirstFocus) { index ->
+                                    defaultSubLang = subtitleCodes[index]
+                                    prefs.defaultSubtitleLanguage = defaultSubLang
+                                }
+
+                                PlaybackSection.IntroMarker -> {
+                                    if (markerStatus == MarkerLoadStatus.Loaded) {
+                                        item {
+                                            IntroMarkerSection(
+                                                libraries = markerLibraries,
+                                                onUpdateLibrary = { itemId, update ->
+                                                    markerLibraries = markerLibraries.map {
+                                                        if (it.itemId == itemId) update(it) else it
+                                                    }
+                                                },
+                                                showDescription = true,
+                                                rowSpacing = 8.dp,
+                                                optionRow = { label, selected, onClick ->
+                                                    SettingOptionRow(
+                                                        title = label,
+                                                        isSelected = selected,
+                                                        onClick = onClick
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    } else {
+                                        item { MarkerDescText(markerStatusText) }
+                                    }
+                                }
+
+                                PlaybackSection.Buffer -> {
+                                    itemsIndexed(bufferRows) { index, row ->
+                                        BufferSettingRow(
+                                            nameResId = row.nameResId,
+                                            descResId = row.descResId,
+                                            recommendResId = row.recommendResId,
+                                            options = row.options,
+                                            currentValue = row.value,
+                                            onValueChange = row.onChange,
+                                            formatResId = row.formatResId,
+                                            showDescription = false,
+                                            chipFocusRequester = if (index == 0) rightFirstFocus else null,
+                                            modifier = Modifier.onFocusChanged { state ->
+                                                if (state.hasFocus) focusedBufferIndex = index
+                                            }
                                         )
                                     }
-                                )
+                                    item {
+                                        // 重置默认（账号页按钮样式：聚焦白底黑字）
+                                        ResetBufferButton(
+                                            onClick = {
+                                                val defaults = prefs.getBufferDefaults()
+                                                minBufferMs = defaults.minBufferMs
+                                                maxBufferMs = defaults.maxBufferMs
+                                                playbackBufferMs = defaults.playbackBufferMs
+                                                rebufferMs = defaults.rebufferMs
+                                                bufferSizeBytes = defaults.bufferSizeBytes
+                                                prefs.resetBufferDefaults()
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
-                    }
 
-                    // ===== 缓冲设置 =====
-                    item { SectionTitle(stringResource(R.string.buffer_settings)) }
-                    item {
-                        BufferSettingRow(
-                            nameResId = R.string.min_buffer,
-                            descResId = R.string.min_buffer_desc,
-                            recommendResId = R.string.min_buffer_recommend,
-                            options = listOf(15_000, 20_000, 30_000, 45_000, 60_000, 90_000, 120_000),
-                            currentValue = minBufferMs,
-                            onValueChange = {
-                                minBufferMs = it
-                                prefs.minBufferMs = it
-                            },
-                            formatResId = R.string.seconds
-                        )
-                    }
-                    item {
-                        BufferSettingRow(
-                            nameResId = R.string.max_buffer,
-                            descResId = R.string.max_buffer_desc,
-                            recommendResId = R.string.max_buffer_recommend,
-                            options = listOf(30_000, 60_000, 90_000, 120_000, 180_000, 300_000),
-                            currentValue = maxBufferMs,
-                            onValueChange = {
-                                maxBufferMs = it
-                                prefs.maxBufferMs = it
-                            },
-                            formatResId = R.string.seconds
-                        )
-                    }
-                    item {
-                        BufferSettingRow(
-                            nameResId = R.string.playback_buffer,
-                            descResId = R.string.playback_buffer_desc,
-                            recommendResId = R.string.playback_buffer_recommend,
-                            options = listOf(1_000, 2_000, 3_000, 5_000, 8_000, 10_000),
-                            currentValue = playbackBufferMs,
-                            onValueChange = {
-                                playbackBufferMs = it
-                                prefs.playbackBufferMs = it
-                            },
-                            formatResId = R.string.seconds
-                        )
-                    }
-                    item {
-                        BufferSettingRow(
-                            nameResId = R.string.rebuffer,
-                            descResId = R.string.rebuffer_desc,
-                            recommendResId = R.string.rebuffer_recommend,
-                            options = listOf(3_000, 5_000, 8_000, 10_000, 15_000, 20_000),
-                            currentValue = rebufferMs,
-                            onValueChange = {
-                                rebufferMs = it
-                                prefs.rebufferMs = it
-                            },
-                            formatResId = R.string.seconds
-                        )
-                    }
-                    item {
-                        BufferSettingRow(
-                            nameResId = R.string.buffer_size,
-                            descResId = R.string.buffer_size_desc,
-                            recommendResId = R.string.buffer_size_recommend,
-                            options = listOf(32_768_000, 65_536_000, 134_217_728, 268_435_456, 536_870_912),
-                            currentValue = bufferSizeBytes,
-                            onValueChange = {
-                                bufferSizeBytes = it
-                                prefs.bufferSizeBytes = it
-                            },
-                            formatResId = R.string.mega_bytes
-                        )
-                    }
-                    item {
-                        // 重置默认（账号页按钮样式：聚焦白底黑字）
-                        Surface(
-                            onClick = {
-                                val defaults = prefs.getBufferDefaults()
-                                minBufferMs = defaults.minBufferMs
-                                maxBufferMs = defaults.maxBufferMs
-                                playbackBufferMs = defaults.playbackBufferMs
-                                rebufferMs = defaults.rebufferMs
-                                bufferSizeBytes = defaults.bufferSizeBytes
-                                prefs.resetBufferDefaults()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp),
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-                            border = ClickableSurfaceDefaults.border(
-                                border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))),
-                                focusedBorder = Border(BorderStroke(2.dp, Color.White))
-                            ),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = Color.White.copy(alpha = 0.08f),
-                                focusedContainerColor = Color.White.copy(alpha = 0.95f),
-                                contentColor = Color.White,
-                                focusedContentColor = Color.Black
-                            )
-                        ) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.reset_default),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                )
-                            }
+                        // 缓冲设置：底部显示当前聚焦项的说明与推荐值
+                        if (selectedSection == PlaybackSection.Buffer) {
+                            val focused = bufferRows[focusedBufferIndex.coerceIn(bufferRows.indices)]
+                            BufferHelpText(descResId = focused.descResId, recommendResId = focused.recommendResId)
                         }
                     }
-                    item { Spacer(modifier = Modifier.height(12.dp)) }
                 }
             }
         }
     }
 }
 
+/** 单列选项列表；第一行绑定 firstFocusRequester，供左栏按右键进入时聚焦 */
+private fun LazyListScope.optionRows(
+    options: List<OptionEntry>,
+    firstFocusRequester: FocusRequester,
+    onSelect: (Int) -> Unit
+) {
+    itemsIndexed(options) { index, option ->
+        SettingOptionRow(
+            title = option.label,
+            isSelected = option.selected,
+            onClick = { onSelect(option.value) },
+            modifier = if (index == 0) Modifier.focusRequester(firstFocusRequester) else Modifier
+        )
+    }
+}
+
+/** 两列选项网格，每行两个，奇数时末行留空；首个选项绑定 firstFocusRequester */
+private fun LazyListScope.optionGrid(
+    options: List<OptionEntry>,
+    firstFocusRequester: FocusRequester,
+    onSelect: (Int) -> Unit
+) {
+    items(options.chunked(2)) { rowOptions ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            rowOptions.forEachIndexed { indexInRow, option ->
+                val isFirst = option === options.first()
+                SettingOptionRow(
+                    title = option.label,
+                    isSelected = option.selected,
+                    onClick = { onSelect(option.value) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(if (isFirst) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                )
+                if (indexInRow == 0 && rowOptions.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/** 左栏分类项：标题 + 当前值摘要 */
 @Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.secondary,
-        fontWeight = FontWeight.Bold,
-        fontSize = 14.sp,
-        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
-    )
+private fun SectionItem(
+    title: String,
+    summary: String?,
+    isSelected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        border = ClickableSurfaceDefaults.border(
+            border = if (isSelected) {
+                Border(BorderStroke(2.dp, MaterialTheme.colorScheme.tertiary))
+            } else {
+                Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)))
+            },
+            focusedBorder = Border(BorderStroke(2.dp, Color.White))
+        ),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (isSelected) MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.2f)
+            else Color.White.copy(alpha = 0.05f),
+            focusedContainerColor = Color.White.copy(alpha = 0.95f),
+            contentColor = Color.White,
+            focusedContentColor = Color.Black
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                ),
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (summary != null) {
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.55f)
+                )
+            }
+        }
+    }
+}
+
+/** 缓冲设置底部的说明文字（跟随当前聚焦的设置项） */
+@Composable
+private fun BufferHelpText(descResId: Int, recommendResId: Int) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .padding(top = 8.dp)
+    ) {
+        Text(
+            text = stringResource(descResId),
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.7f),
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = stringResource(recommendResId),
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.5f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+    }
+}
+
+/** 恢复缓冲默认值按钮（账号页按钮样式：聚焦白底黑字） */
+@Composable
+private fun ResetBufferButton(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        border = ClickableSurfaceDefaults.border(
+            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))),
+            focusedBorder = Border(BorderStroke(2.dp, Color.White))
+        ),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.08f),
+            focusedContainerColor = Color.White.copy(alpha = 0.95f),
+            contentColor = Color.White,
+            focusedContentColor = Color.Black
+        )
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stringResource(R.string.reset_default),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+        }
+    }
 }
 
 /**
@@ -541,24 +664,18 @@ private fun SectionTitle(text: String) {
  * 未聚焦：5% 白底 + 12% 白边框；选中项：主题色边框 + 淡色背景 + 对勾
  * 聚焦：白色背景 + 黑色文字 + 2dp 白边框
  */
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun SettingOptionRow(
     title: String,
     isSelected: Boolean,
-    isFirst: Boolean = false,
-    focusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    var modifier = Modifier
-        .fillMaxWidth()
-        .height(52.dp)
-    if (isFirst && focusRequester != null) {
-        modifier = modifier.focusRequester(focusRequester)
-    }
     Surface(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
         border = ClickableSurfaceDefaults.border(
@@ -590,7 +707,8 @@ private fun SettingOptionRow(
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                 ),
                 fontSize = 16.sp,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             if (isSelected) {
                 Icon(
