@@ -395,10 +395,19 @@ object EmbyApi {
         userId: String,
         parentId: String
     ): List<BaseItemDto> {
+        // 必须显式指定 SortBy：不带时服务端没有 ORDER BY，按入库顺序（数据库行序）返回，
+        // 部分服务端/存储的目录遍历不是字母序，会导致选集顺序错乱（因人而异）
         val url = "/Users/$userId/Items?UserId=$userId" +
                 "&Fields=BasicSyncInfo%2CCanDelete%2CPrimaryImageAspectRatio%2COverview%2CPremiereDate%2CProductionYear%2CRunTimeTicks%2CSpecialEpisodeNumbers" +
-                "&Recursive=true&IsFolder=false&ParentId=$parentId&Limit=1000&X-Emby-Token=$apiKey"
-        return httpAsBaseItemDtoList(context, serverUrl, apiKey, deviceId, url)
+                "&Recursive=true&IsFolder=false&ParentId=$parentId" +
+                "&SortBy=ParentIndexNumber,IndexNumber&SortOrder=Ascending" +
+                "&Limit=1000&X-Emby-Token=$apiKey"
+        val items = httpAsBaseItemDtoList(context, serverUrl, apiKey, deviceId, url)
+        // 兜底：服务端忽略 SortBy 时，本地再按 季号→集号 稳定排序一次（无编号的排最后）
+        return items.sortedWith(
+            compareBy<BaseItemDto> { it.parentIndexNumber ?: Int.MAX_VALUE }
+                .thenBy { it.indexNumber ?: Int.MAX_VALUE }
+        )
     }
 
     /**
@@ -430,7 +439,7 @@ object EmbyApi {
         seriesId: String
     ): List<BaseItemDto> {
         val url = "/Shows/$seriesId/Seasons?UserId=$userId" +
-                "&Fields=PrimaryImageAspectRatio&Limit=100&X-Emby-Token=$apiKey"
+                "&Fields=PrimaryImageAspectRatio&SortBy=SortName&SortOrder=Ascending&Limit=100&X-Emby-Token=$apiKey"
         return httpAsBaseItemDtoList(context, serverUrl, apiKey, deviceId, url)
     }
 
