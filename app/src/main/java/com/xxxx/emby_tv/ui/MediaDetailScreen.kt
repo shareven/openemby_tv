@@ -221,6 +221,11 @@ fun MediaDetailScreen(
 
                             val type = mediaInfo.type
                             if (!type.isNullOrEmpty()) MetaPill(type)
+
+                            // 电影：显示视频 displayTitle（如 2160p HEVC DV）
+                            if (type == "Movie") {
+                                mediaInfo.videoDisplayTitles.forEach { MetaPill(it) }
+                            }
                         }
 
                         // Play Button

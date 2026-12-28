@@ -107,7 +107,19 @@ data class BaseItemDto(
 
     val  isSeries: Boolean
         get() = type == "Series"
-        
+
+    /** 所有片源的视频流（接口需带 MediaSources 字段） */
+    val videoStreams: List<MediaStreamDto>
+        get() = mediaSources.orEmpty().flatMap { it.mediaStreams.orEmpty() }.filter { it.type == "Video" }
+
+    /** 任一片源为 4K */
+    val is4K: Boolean
+        get() = videoStreams.any { (it.width ?: 0) >= 3800 || (it.height ?: 0) >= 2000 }
+
+    /** 视频流 displayTitle（如 "2160p HEVC DV"），多版本去重 */
+    val videoDisplayTitles: List<String>
+        get() = videoStreams.mapNotNull { it.displayTitle?.takeIf { t -> t.isNotBlank() } }.distinct()
+
 }
 
 /**

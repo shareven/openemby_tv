@@ -59,7 +59,6 @@ import com.xxxx.emby_tv.Utils.formatDuration
 import com.xxxx.emby_tv.Utils.formatKbps
 import com.xxxx.emby_tv.Utils.formatMbps
 import com.xxxx.emby_tv.data.model.BaseItemDto
-import com.xxxx.emby_tv.data.model.MediaDto
 import com.xxxx.emby_tv.data.model.MediaSourceInfoDto
 import com.xxxx.emby_tv.data.model.MediaStreamDto
 import com.xxxx.emby_tv.data.model.SessionDto
@@ -589,14 +588,8 @@ fun getAudioModeLine(session: SessionDto?, mediaSource: MediaSourceInfoDto?): St
     return "${stringResource(R.string.transcode)} ($info)"
 }
 
-fun getVideoTrack(media: MediaDto): MediaStreamDto? {
-    val source = media.mediaSources?.firstOrNull()
-    val streams = source?.mediaStreams
-    return streams?.firstOrNull { it.type == "Video" }
-}
-
-fun getAudioTrack(media: MediaDto, selectedIndex: Int): MediaStreamDto? {
-    val source = media.mediaSources?.firstOrNull()
+/** 从当前片源取音频流：selectedAudioIndex 为 -1 时取第一条 */
+fun getAudioTrack(source: MediaSourceInfoDto?, selectedIndex: Int): MediaStreamDto? {
     val streams = source?.mediaStreams
     val audios = streams?.filter { it.type == "Audio" }
 

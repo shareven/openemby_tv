@@ -249,7 +249,8 @@ object EmbyApi {
         // 同时保证 IncludeItemTypes 一定非空（调用方已保证，此处再兜一层）。
         val safeType = type.ifBlank { "Movie,Series,Episode,Video,BoxSet" }
         val url = "/Users/$userId/Items?IncludeItemTypes=$safeType" +
-                "&Fields=BasicSyncInfo,PrimaryImageAspectRatio,ProductionYear,Status,EndDate,UserData" +
+                // MediaSources 用于列表卡片判断是否 4K
+                "&Fields=BasicSyncInfo,PrimaryImageAspectRatio,ProductionYear,Status,EndDate,UserData,MediaSources" +
                 "&StartIndex=$startIndex&SortBy=$sortBy&SortOrder=$sortOrder&ParentId=$parentId" +
                 (filters?.let { "&Filters=$it" } ?: "") +
                 "&EnableImageTypes=Primary,Backdrop,Thumb&ImageTypeLimit=1&Recursive=true&Limit=$limit" +
@@ -380,7 +381,8 @@ object EmbyApi {
     ): BaseItemDto {
         return httpAsBaseItemDto(
             context, serverUrl, apiKey, deviceId,
-            "/Users/$userId/Items/$mediaId?fields=ShareLevel&ExcludeFields=VideoChapters,VideoMediaSources,MediaStreams&X-Emby-Token=$apiKey"
+            // 详情页需要 MediaSources 显示视频 displayTitle
+            "/Users/$userId/Items/$mediaId?Fields=ShareLevel,MediaSources&ExcludeFields=VideoChapters&X-Emby-Token=$apiKey"
         )
     }
 

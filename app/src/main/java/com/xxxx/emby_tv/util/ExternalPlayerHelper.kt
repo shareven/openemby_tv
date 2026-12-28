@@ -98,23 +98,32 @@ object ExternalPlayerHelper {
         }
     }
 
-    /** 判断视频流是否为杜比视界（用于"仅杜比视界自动外部播放"偏好） */
-    fun isDolbyVision(videoStream: MediaStreamDto?): Boolean {
-        if (videoStream == null) return false
+    /**
+     * 判断视频流是否为杜比视界（用于"仅杜比视界自动外部播放"偏好）。
+     * 命中时只返回命中的取值（DOVI… / DV / DolbyVision / DoVi 标题文本），供跳转提示说明原因；未命中返回 null
+     */
+    fun dolbyVisionHit(videoStream: MediaStreamDto?): String? {
+        if (videoStream == null) return null
         val rangeType = videoStream.videoRangeType?.uppercase() ?: ""
-        if (rangeType.startsWith("DOVI")) return true
-        if (videoStream.videoRange?.equals("DV", ignoreCase = true) == true) return true
-        if (videoStream.extendedVideoType?.equals("DolbyVision", ignoreCase = true) == true) return true
-        if (!videoStream.videoDoViTitle.isNullOrBlank()) return true
-        return false
+        if (rangeType.startsWith("DOVI")) return rangeType
+        videoStream.videoRange?.takeIf { it.equals("DV", ignoreCase = true) }?.let { return it }
+        videoStream.extendedVideoType?.takeIf { it.equals("DolbyVision", ignoreCase = true) }
+            ?.let { return it }
+        videoStream.videoDoViTitle?.takeIf { it.isNotBlank() }?.let { return it }
+        return null
     }
 
-    /** 获取当前播放的视频流 */
-    fun getVideoStream(media: MediaDto, currentMediaSourceId: String?): MediaStreamDto? {
-        val source = media.mediaSources
-            ?.firstOrNull { it.id == currentMediaSourceId }
-            ?: media.mediaSources?.firstOrNull()
-        return source?.mediaStreams?.firstOrNull { it.type == "Video" }
+    /**
+     * 当前播放的片源：指定了片源 ID 时只认该 ID，匹配不到返回 null。
+     * 不回退到第一个片源——多版本影片里第一个可能是另一个版本（如 DV 版），误判会把 SDR 版送去外部播放器
+     */
+    fun getMediaSource(media: MediaDto, currentMediaSourceId: String?): MediaSourceInfoDto? {
+        val sources = media.mediaSources ?: return null
+        return if (currentMediaSourceId.isNullOrBlank()) {
+            sources.firstOrNull()
+        } else {
+            sources.firstOrNull { it.id == currentMediaSourceId }
+        }
     }
 
     /** 从外部播放器返回的 Intent 中提取播放位置（毫秒），不支持回传的播放器返回 null */

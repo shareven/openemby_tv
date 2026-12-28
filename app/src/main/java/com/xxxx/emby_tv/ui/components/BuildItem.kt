@@ -170,6 +170,26 @@ fun BuildItem(
                     }
                 }
 
+                // 电影且为 4K：左上角 4K 角标
+                if (item.type == "Movie" && item.is4K) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(4.dp)
+                            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "4K",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = Color.White
+                        )
+                    }
+                }
+
                 if (isPlaying) {
                     Box(
                         modifier = Modifier

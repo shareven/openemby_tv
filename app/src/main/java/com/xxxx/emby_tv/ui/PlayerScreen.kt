@@ -99,7 +99,6 @@ import com.xxxx.emby_tv.ui.components.PlayerOverlay
 import com.xxxx.emby_tv.ui.components.ResumePlaybackButtons
 import com.xxxx.emby_tv.ui.components.SkipIntroButton
 import com.xxxx.emby_tv.ui.components.getAudioTrack
-import com.xxxx.emby_tv.ui.components.getVideoTrack
 
 import com.xxxx.emby_tv.ui.player.MkvCompressedSubtitleDetector
 import com.xxxx.emby_tv.ui.player.PlayerTrackManager
@@ -451,6 +450,9 @@ fun PlayerScreen(
     // 完整片源列表：指定 MediaSourceId 重新请求时服务器只返回单个源，
     // 需保留首次获取的完整列表供菜单切换使用
     var allMediaSources by remember { mutableStateOf<List<com.xxxx.emby_tv.data.model.MediaSourceInfoDto>>(emptyList()) }
+    // 信息面板展示用：当前选中的片源（匹配不到时退回第一个，避免面板空白）
+    val displayMediaSource = media.mediaSources?.firstOrNull { it.id == currentMediaSourceId }
+        ?: media.mediaSources?.firstOrNull()
 
     // 片头跳过相关状态
     val preferencesManager = remember { PreferencesManager(context) }
@@ -955,6 +957,33 @@ fun PlayerScreen(
             return launchZidooPlayer(url)
         }
         return launchViaIntent(url, pkg ?: preferencesManager.preferredExternalPlayerPackage)
+    }
+
+    /**
+     * 自动交给外部播放器时的提示：外部播放器会盖住应用界面，只能靠系统 Toast 把判定依据亮出来。
+     * 电视 ROM 的 Toast 只有 2 行、每行约 29 个字宽（英文字母同样算一个），某行超宽会折行把下一行挤掉，
+     * 所以每行控制在 27 字宽内：第一行只放"为什么跳"（命中的杜比字段 / 偏好=总是），第二行放视频规格。
+     * 系统 Toast 单次最长约 3.5s，连弹两次 LONG 约 6.5s
+     */
+    fun showAutoExternalToast(mode: Int, videoStream: MediaStreamDto?, dvHit: String?) {
+        fun clip(s: String, max: Int) = if (s.length > max) s.take(max) + "…" else s
+        val line1 = if (mode == 1) {
+            context.getString(R.string.external_player_auto_l1_always)
+        } else {
+            context.getString(R.string.external_player_auto_l1_dv, clip(dvHit.orEmpty(), 22))
+        }
+        val videoLabel = videoStream?.displayTitle?.takeIf { it.isNotBlank() }
+            ?: listOfNotNull(
+                videoStream?.height?.takeIf { it > 0 }?.let { "${it}p" },
+                videoStream?.codec?.takeIf { it.isNotBlank() }?.uppercase()
+            ).joinToString(" ")
+        val text = line1 + "\n" +
+            context.getString(R.string.external_player_auto_l2, clip(videoLabel.ifBlank { "-" }, 18))
+        val showToast = {
+            Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+        }
+        showToast()
+        Handler(Looper.getMainLooper()).postDelayed(showToast, 3300)
     }
 
     // ===== 音频故障自动恢复（全程自动，无用户交互）=====
@@ -1597,12 +1626,13 @@ fun PlayerScreen(
             // 外部播放器偏好：1=总是 2=仅杜比视界，命中时不启动内置播放器，直接交给外部播放器
             val externalMode = preferencesManager.externalPlayerMode
             if (!isSubtitleRebuild && (externalMode == 1 || externalMode == 2)) {
-                val isDv = externalMode == 2 && ExternalPlayerHelper.isDolbyVision(
-                    ExternalPlayerHelper.getVideoStream(media, currentMediaSourceId)
-                )
-                if (externalMode == 1 || isDv) {
+                val videoStream = ExternalPlayerHelper.getMediaSource(media, currentMediaSourceId)
+                    ?.mediaStreams?.firstOrNull { it.type == "Video" }
+                val dvHit = if (externalMode == 2) ExternalPlayerHelper.dolbyVisionHit(videoStream) else null
+                if (externalMode == 1 || dvHit != null) {
                     val launched = launchExternalPlayer(null)
                     if (launched) {
+                        showAutoExternalToast(externalMode, videoStream, dvHit)
                         player.stop()
                         isBuffering = false
                         return@LaunchedEffect
@@ -2312,10 +2342,11 @@ fun PlayerScreen(
                     isTunnelingSafe = (player.trackSelectionParameters as? DefaultTrackSelector.Parameters)
                         ?.tunnelingEnabled == true,
                     mediaInfo = mediaInfo,
-                    mediaSource = media.mediaSources?.firstOrNull(),
+                    // 按当前选中的片源显示（多版本切换后与实际播放一致），避免把第一个版本当成在播版本
+                    mediaSource = displayMediaSource,
                     session = session,
-                    videoStream = getVideoTrack(media),
-                    audioStream = getAudioTrack(media, selectedAudioIndex),
+                    videoStream = displayMediaSource?.mediaStreams?.firstOrNull { it.type == "Video" },
+                    audioStream = getAudioTrack(displayMediaSource, selectedAudioIndex),
                     position = position,
                     duration = duration,
                     buffered = buffered,

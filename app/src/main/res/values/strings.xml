@@ -387,6 +387,9 @@
     <string name="external_player_never">Never (use built-in player)</string>
     <string name="external_player_always">Always use external player</string>
     <string name="external_player_dv_only">Only Dolby Vision uses external player</string>
+    <string name="external_player_auto_l1_dv">hit %1$s</string>
+    <string name="external_player_auto_l1_always">preference=Always</string>
+    <string name="external_player_auto_l2">external player %1$s</string>
     <string name="default_external_player">Default External Player</string>
     <string name="source_preference">Version Preference</string>
     <string name="source_pref_dv_first">Dolby Vision first</string>

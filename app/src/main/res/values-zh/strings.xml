@@ -387,6 +387,9 @@
     <string name="external_player_never">从不（使用内置播放器）</string>
     <string name="external_player_always">总是使用外部播放器</string>
     <string name="external_player_dv_only">仅杜比视界使用外部播放器</string>
+    <string name="external_player_auto_l1_dv">命中 %1$s</string>
+    <string name="external_player_auto_l1_always">偏好=总是使用外部播放器</string>
+    <string name="external_player_auto_l2">跳外部播放器 %1$s</string>
     <string name="default_external_player">默认外部播放器</string>
     <string name="source_preference">多片源版本优先</string>
     <string name="source_pref_dv_first">杜比视界优先</string>
